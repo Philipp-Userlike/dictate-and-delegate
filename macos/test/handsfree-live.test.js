@@ -298,8 +298,8 @@ test('aSendPhraseThatDoesntActAlwaysSaysWhyInTheLog', async () => {
   // A reply playing.
   f.session.reply('r0', 'Here\'s what I found.');
   await until(() => f.spoken.length === 1);
-  live.say('thanks over');
-  assert.ok(f.logText().includes('not acted on: a reply is playing ("thanks over")'));
+  live.say('over'); // One word doesn't stop a reply.
+  assert.ok(f.logText().includes('not acted on: a reply is playing ("over")'));
   f.done();
   // Live transcription failed: written down from audio, and the log says so.
   live.fail('connection lost');
@@ -357,25 +357,61 @@ test('withLiveTranscriptionYourTurnIsYourUnsentWordsNotLoudness', async () => {
   assert.ok(f.logText().includes('turn: yours (unsent words)'));
 });
 
-test('aReplyIsSilenceToLiveTranscriptionUntilYouTalkOverIt', async () => {
+test('overAReplyLiveTranscriptionHearsYouAndOnlyYourWordsStopIt', async () => {
+  // Philipp's call, 27 November 2026: a running tap stopped a reply, and the next never played.
   const f = new Fake();
   const live = new FakeLive(f);
   f.quiet(1000);
   f.session.reply('r1', LONG_REPLY);
   await until(() => f.spoken.length === 1);
   const before = live.loud;
-  for (let i = 0; i < 100; i++) f.session.frame(frame(i % 7 === 0 ? 700 : 300)); // Its leftover echo.
-  assert.equal(live.loud, before, 'its echo isn\'t sent');
-  // You, over it, with little gaps: it takes a while to count as you; all of it goes to live
-  // transcription once it does, from the start (not only the last half second).
-  let loud = 0;
-  for (let i = 0; i < 80 && f.session.state() === State.READING; i++) {
-    const voiced = i % 4 < 2;
-    if (voiced) loud++;
-    f.session.frame(frame(voiced ? 8000 : 50));
-  }
+  clatter(f.session, 8000, 100); // 2 s of loud sound without words.
+  assert.ok(live.loud - before >= 100, 'live transcription hears it');
+  assert.equal(f.session.state(), State.READING, 'a sound doesn\'t stop it');
+  live.say('Mm.'); // One word could be its echo.
+  assert.equal(f.session.state(), State.READING, 'one word doesn\'t stop it');
+  live.say('Mm. Wait, stop');
   assert.equal(f.session.state(), State.LISTENING);
-  assert.ok(live.loud - before >= loud, loud + ' loud frames, ' + (live.loud - before) + ' sent');
+  assert.ok(f.stopped);
+  assert.ok(f.logText().includes('barge-in: live words "Mm. Wait, stop" → paused'), f.logText());
+  assert.equal(f.session.floor(), Floor.YOU, 'your words hold the floor');
+});
+
+test('soundWithoutWordsIsNoiseNotWrittenDownAndTheTurnStaysLive', async () => {
+  // A running tap: seconds of sound, not a word in the live text.
+  const f = new Fake();
+  const live = new FakeLive(f);
+  f.quiet(1000);
+  for (let i = 0; i < 4; i++) f.speak(); // 4.8 s.
+  f.quiet(1200);
+  await until(() => f.logText().includes('your turn ended without a message (noise without words)'), f.logText());
+  assert.ok(f.logText().includes(' s of sound without words: noise, not your speech'));
+  assert.equal(f.transcriptions, 0, 'not written down');
+  assert.ok(f.session.streaming(), 'the next turn is live: "over" acts at once');
+  assert.equal(f.sent.length, 0);
+  assert.equal(live.taken.length, 0);
+});
+
+test('aTryOfWritingDownGivenUpIsAbortedAndLongerAudioGetsMoreTime', async () => {
+  // Philipp's call, 27 November 2026: tries given up kept uploading, about ten at once.
+  const f = new Fake();
+  const signals = [];
+  f.session.transcriber = (wav, signal) => {
+    signals.push(signal);
+    return new Promise(() => {});
+  };
+  const was = HandsFreeSession.writeTimeoutMs;
+  HandsFreeSession.writeTimeoutMs = 50;
+  const start = Date.now();
+  try {
+    // 2 s of audio: a try gets 50 ms plus 100 ms per second of audio = 250 ms.
+    await assert.rejects(f.session.writeDown(Buffer.alloc(2 * HandsFree.BYTES_PER_SECOND), 'pause'), /took over/);
+  } finally {
+    HandsFreeSession.writeTimeoutMs = was;
+  }
+  assert.ok(Date.now() - start >= 480, 'two tries of 250 ms');
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every((s) => s.aborted), 'each try given up was aborted');
 });
 
 // ------------------------------------------------------------------ the send word, checked by Jev

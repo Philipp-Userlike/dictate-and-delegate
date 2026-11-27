@@ -207,7 +207,7 @@ function createCall({ ctx, audio, shell }) {
     return new HandsFreeCall({
       prefs,
       bb,
-      transcribe: (wav, { model, hints }) => openRouter.transcribe(wav, model, hints),
+      transcribe: (wav, { model, hints, signal }) => openRouter.transcribe(wav, model, hints, { signal }),
       speechModel: profile.fixedModel(),
       sendFailed: (request, why, partly) =>
         ctx.outbox && ctx.outbox.failure('call:' + request, 'call', 'Hands-free message ' + request + (partly ? ' (the talker got it)' : ''), why),

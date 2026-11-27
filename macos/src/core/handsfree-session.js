@@ -9,8 +9,9 @@
 //    it while you talk, while your words are written down, and while you have unsent text,
 //    until the message goes (Jev says you're clearly done, or Send now) or your turn comes to
 //    nothing. Two minutes of silence end the call, sending nothing.
-//  - A chief message arriving on an open floor is read aloud; your speech over it stops it
-//    (BARGE_MS), and the microphone is off a moment after it.
+//  - A chief message arriving on an open floor is read aloud; your words over it stop it
+//    (BARGE_WORDS in the live text; without live transcription BARGE_MS of your speech), and the
+//    microphone is off a moment after it.
 //  - No queue: once your next message goes, every reply not played yet is dropped, also one
 //    arriving later for a message before it. Until then a reply waits while it's your turn, and a
 //    reply you talk over pauses: if your turn comes to nothing (noise, no words, or Jev says
@@ -33,7 +34,8 @@
 // reply() (the text being read) → replyText(); the LiveText stays the `live` property.
 //
 // Injected interfaces (all may return promises where marked async):
-//   transcriber: (wav: Buffer) → async string, or { transcribe(wav) }. Throws when it fails.
+//   transcriber: (wav: Buffer, signal: AbortSignal or null) → async string, or
+//     { transcribe(wav, signal) }. Throws when it fails; the signal aborts a try that was given up.
 //   judge (property): (said) → async Verdict { choice, send, end, cost (Number|null) }, or
 //     { judge(said) }; null: the send and end words decide. Throws when it can't tell.
 //   sender: { newRequest?() → string, async send(said, request) } — send throws PartlySent when
@@ -262,7 +264,7 @@ class HandsFreeSession {
     this.gate = gate;
     this.sendWords = sendWords;
     this.endWords = endWords;
-    this.transcriber = typeof transcriber === 'function' ? transcriber : (wav) => transcriber.transcribe(wav);
+    this.transcriber = typeof transcriber === 'function' ? transcriber : (wav, signal) => transcriber.transcribe(wav, signal);
     this.sender = sender;
     this.speaker = speaker;
     this.changedListener = changed;
@@ -842,12 +844,14 @@ class HandsFreeSession {
     this.meterLevel = Math.max(Segmenter.level(frame, frame.length), this.meterLevel * HandsFreeSession.METER_FALL);
     const l = this.live;
     if (l != null && l.working() && this._state !== State.ENDED) {
-      // Live transcription hears everything you say (not only what the segmenter keeps); a reply
-      // and its tail are silence to it (its echo isn't you): if you talk over it, what you said
-      // over it goes first.
-      const quiet = this._state === State.READING || this.clock() < this.mutedUntil;
-      l.audio(quiet ? SILENCE : frame);
-      if (this.segmenter.speaking()) l.speech();
+      // Live transcription hears everything you say (not only what the segmenter keeps). While a
+      // reply plays it hears the microphone (the system's echo cancellation removes the reply) and
+      // its connection is kept open, so your words reach the live text; those words, not a sound,
+      // stop the reply (liveText). A reply's tail is silence to it.
+      const reading = this._state === State.READING && this.streaming();
+      const hears = this._state === State.READING ? reading : this.clock() >= this.mutedUntil;
+      l.audio(hears ? frame : SILENCE);
+      if (reading || this.segmenter.speaking()) l.speech();
     }
     if (this._state === State.READING) {
       this.bargeFrame(frame, cue);
@@ -911,11 +915,14 @@ class HandsFreeSession {
   }
 
   /**
-   * Barge-in: the microphone's frames while a reply plays go to the segmenter (the reply's echo
-   * cancelled by the system); once it hears BARGE_MS of your speech the reply stops.
+   * Barge-in without live transcription: the microphone's frames while a reply plays go to the
+   * segmenter (the reply's echo cancelled by the system); once it hears BARGE_MS of your speech
+   * the reply stops. With live transcription your words in the live text decide (liveText): a
+   * running tap or a clatter doesn't stop a reply (Philipp's call, 27 November 2026).
    */
   bargeFrame(frame, cue) {
     if (this._state !== State.READING) return; // Also before its audio starts: you may talk first.
+    if (this.streaming()) return;
     const token = this.reading;
     if (cue && !this.segmenter.candidate()) return; // A sound of ours, not you.
     this.segmenter.frame(frame);
@@ -925,9 +932,10 @@ class HandsFreeSession {
   /**
    * You talk over the reply: it stops at once, and its rest waits, first in line (from the
    * sentence it stopped in): played if your turn comes to nothing, dropped once your message goes
-   * (which then says how far you heard). Your speech goes on as your turn.
+   * (which then says how far you heard). Your speech goes on as your turn. words: the live text
+   * that stopped it; null when the segmenter heard your speech.
    */
-  bargeIn(token) {
+  bargeIn(token, words = null) {
     const at = this.heardChars();
     if (token !== this.reading || this._state !== State.READING || this.current == null) return;
     const was = this.current;
@@ -941,7 +949,15 @@ class HandsFreeSession {
     if (!this.endReading(token, null, false)) return;
     this.speaker.stop();
     const l = this.live;
-    if (l != null && l.working()) for (let i = 0; i + 640 <= said.length; i += 640) l.audio(said.subarray(i, i + 640));
+    if (words != null) {
+      // Your words took the floor (the segmenter didn't hear them: it isn't fed over a reply).
+      this.takenByYou = true;
+      this.heldBack = false;
+      this.stretchAt = this.clock();
+      this.activeAt = this.stretchAt;
+      this.startTurn('you talked over the reply');
+      this.cue(Cue.HEARD);
+    } else if (l != null && l.working()) for (let i = 0; i + 640 <= said.length; i += 640) l.audio(said.subarray(i, i + 640));
     let waits = false;
     let r = null;
     if (rest !== '') {
@@ -956,8 +972,8 @@ class HandsFreeSession {
     if (waits) this.prepare(r);
     this.log(
       format(
-        'barge-in: speech %d ms → paused (in %d ms, at character %d of %d)%s',
-        speech,
+        'barge-in: %s → paused (in %d ms, at character %d of %d)%s',
+        words == null ? format('speech %d ms', speech) : 'live words "' + words + '"',
         this.clock() - since,
         at,
         text.length,
@@ -1121,6 +1137,8 @@ class HandsFreeSession {
    */
   liveText(text) {
     if (text !== '' && text !== this.wordsSeen) this.words(text);
+    if (this._state === State.READING && this.streaming() && HandsFree.normalize(text).split(' ').length >= HandsFreeSession.BARGE_WORDS)
+      this.bargeIn(this.reading, text);
     const ending =
       text === '' ? null : HandsFree.endsWith(text, this.endWords) != null ? 'end' : HandsFree.endsWith(text, this.sendWords) != null ? 'send' : null;
     if (this._state !== State.LISTENING || !this.streaming() || text === '' || !this.floorIsYours()) {
@@ -1762,21 +1780,28 @@ class HandsFreeSession {
   }
 
   /**
-   * Writes down audio with the speech model, at most writeTimeoutMs a try, twice: a request that
-   * hangs is given up (and logged) rather than waited for.
+   * Writes down audio with the speech model, twice at most: a try that takes longer than
+   * writeTimeoutMs plus WRITE_MS_PER_SECOND for each second of audio is given up (and logged) and
+   * its upload aborted, rather than waited for. Longer audio takes longer to upload and write
+   * down, hence the per-second allowance; tries left running slowed the next ones down (Philipp's
+   * call, 27 November 2026: about ten uploads at once, so a turn ending "…Over. Over." timed out
+   * at two pauses in a row).
    */
   async writeDown(pcm, why) {
     const file = HandsFree.wav(pcm);
-    if (!this.speechOpen) return String(await this.transcriber(file)).trim(); // The call ended: your last words, here.
+    if (!this.speechOpen) return String(await this.transcriber(file, null)).trim(); // The call ended: your last words, here.
+    const timeoutMs = HandsFreeSession.writeTimeoutMs + Math.round((pcm.length / HandsFree.BYTES_PER_SECOND) * HandsFreeSession.WRITE_MS_PER_SECOND);
     let last = null;
     for (let attempt = 1; attempt <= 2; attempt++) {
-      const f = Promise.resolve().then(() => this.transcriber(file));
-      f.catch(() => {}); // A try given up may still fail later.
+      const abort = new AbortController();
+      const f = Promise.resolve().then(() => this.transcriber(file, abort.signal));
+      f.catch(() => {}); // A try given up fails later, aborted.
       try {
-        return String(await withTimeout(f, HandsFreeSession.writeTimeoutMs)).trim();
+        return String(await withTimeout(f, timeoutMs)).trim();
       } catch (ex) {
         if (!(ex instanceof TimeoutError)) throw ex;
-        const secs = HandsFreeSession.writeTimeoutMs / 1000.0;
+        abort.abort();
+        const secs = timeoutMs / 1000.0;
         this.log(format('writing down (%s) took over %.0f s: %s', why, secs, attempt === 1 ? 'trying once more' : 'given up'));
         if (attempt === 1) this.reason('Writing down took over %1$.0f s: trying once more', secs);
         last = new Error(tr('the speech model took over %1$.0f s', secs));
@@ -1935,7 +1960,22 @@ class HandsFreeSession {
       if (streamed && why === 'pause' && seconds >= HandsFreeSession.STALL_SECONDS) {
         const nt = HandsFree.normalize(l.text());
         const words = nt === '' ? 0 : nt.split(' ').length;
-        if (words < seconds * HandsFreeSession.STALL_WORDS_PER_SECOND) {
+        if (words === 0) {
+          // Sound without a single word is noise (a running tap), not a stuck live text: its audio
+          // is dropped and the turn stays with live transcription, so the noise can't hold the
+          // floor and "over" still acts at once (Philipp's call, 27 November 2026).
+          this.turnAudio = this.turnAudio.filter((p) => !audio.includes(p)); // By identity.
+          this.retainWritten();
+          this.turnVersion++;
+          version = this.turnVersion;
+          audio = [];
+          this.log(format('%.1f s of sound without words: noise, not your speech', seconds));
+          this.reason('%1$.0f s of sound without words: taken as noise', seconds);
+          if (prefix === '') {
+            this.giveUpTurn('noise without words');
+            return;
+          }
+        } else if (words < seconds * HandsFreeSession.STALL_WORDS_PER_SECOND) {
           this.batchTurn = true;
           streamed = false;
           this.log(format('live text looks stuck (%d words for %.1f s of speech): this turn is written down from its audio', words, seconds));
@@ -2873,8 +2913,13 @@ Object.assign(HandsFreeSession, {
    * that stalls, or plays this long in all, is given up.
    */
   READING_CAP_MS: 10 * 60_000,
-  /** This much of your speech over a reply (without the short-burst rule) stops it. */
+  /** Without live transcription, this much of your speech over a reply stops it (the short-burst rule doesn't apply). */
   BARGE_MS: 300,
+  /**
+   * With live transcription, this many words in the live text stop a reply: a single word could be
+   * the reply's echo or a sound heard as a word.
+   */
+  BARGE_WORDS: 2,
   /** Once you hold the floor, a stretch this short still counts ("Over." on its own). */
   SHORT_MS: 200,
   /** The longest a turn's final text from live transcription is waited for (it took 0.1 to 0.4 s). */
@@ -2891,6 +2936,7 @@ Object.assign(HandsFreeSession, {
   /**
    * A turn of this many seconds of speech with fewer words a second than this in the live text
    * looks stalled (ElevenLabs once stuck on "Mm." for 30 s): it's written down from its audio.
+   * With no words at all it's noise: dropped.
    */
   STALL_SECONDS: 4,
   STALL_WORDS_PER_SECOND: 0.3,
@@ -2914,8 +2960,12 @@ Object.assign(HandsFreeSession, {
   PHRASE_HOLD_BELOW: 0.3,
   /** Writing down took this long: shown as slow. */
   SLOW_WRITING_MS: 4000,
-  /** Writing down a turn is given up after this long and tried once more (tests change it). */
+  /**
+   * Writing down a turn is given up after this long, plus WRITE_MS_PER_SECOND for each second of
+   * its audio, and tried once more (tests change it).
+   */
   writeTimeoutMs: 6000,
+  WRITE_MS_PER_SECOND: 100,
   /** Tries of sendLeftover, leftoverRetryMs apart. */
   LEFTOVER_TRIES: 3,
   leftoverRetryMs: 2000,

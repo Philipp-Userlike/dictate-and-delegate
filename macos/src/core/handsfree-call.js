@@ -23,8 +23,8 @@
 //     both (throws PartlySent when only one got it, anything else when nobody did; may resolve
 //     { took: { threadId: ms } }), async tellEach(Map threadId → text) → { threadId: why } (the
 //     ones that failed) } — BbBridge has all of these.
-//   transcribe: async (wav, { model, hints }) → { text, cost (Number|null) } — the speech model
-//     (OpenRouter.transcribe) for turns written down from their audio.
+//   transcribe: async (wav, { model, hints, signal }) → { text, cost (Number|null) } — the speech
+//     model (OpenRouter.transcribe) for turns written down from their audio; signal aborts it.
 //   speechModel: the model id for transcribe (Profile.fixedModel()); hintWords: Profile.hintWords().
 //   judge: async (said, { sendWords, endWords }) → { choice, send, end, cost } (Jev.turn), or null
 //     (no Jev: the send and end words decide). Its cost is counted here (don't also count it
@@ -330,8 +330,8 @@ class HandsFreeCall {
       detector: HandsFree.LEVEL,
       sendWords,
       endWords,
-      transcriber: async (wav) => {
-        const r = await opts.transcribe(wav, { model, hints });
+      transcriber: async (wav, signal) => {
+        const r = await opts.transcribe(wav, { model, hints, signal });
         const secs = (wav.length - 44) / HandsFree.BYTES_PER_SECOND;
         call.seconds += secs;
         if (r.cost == null) call.unpriced = true;
