@@ -360,7 +360,7 @@ class OpenRouter {
         if (!(ex instanceof Busy)) {
           // No connection yet (a network switch): nothing reached OpenRouter, so nothing ran or was
           // charged. Tried again a little later, a few times.
-          if (attempt >= this.noConnectionMs.length || !unreached(ex)) throw ex;
+          if (attempt >= this.noConnectionMs.length || !netLog.unreached(ex)) throw ex;
           await this.sleep(this.noConnectionMs[attempt]);
           continue;
         }
@@ -374,12 +374,6 @@ class OpenRouter {
 
 /** The waits before each new try when OpenRouter couldn't be reached at all. */
 const NO_CONNECTION_MS = [2_000, 5_000, 10_000];
-
-/** The request never got to OpenRouter: no DNS, no connection, no route. */
-function unreached(ex) {
-  const k = netLog.classify(ex);
-  return ['DNS failure', 'connect timeout', 'connection refused', 'network unreachable', 'no route to host'].includes(k);
-}
 
 /** Checks a key before it is saved (GET /key); throws with a readable message if it doesn't work. */
 async function check(key, { fetch: fetchImpl, baseUrl } = {}) {
@@ -423,6 +417,6 @@ module.exports = {
   chatBody,
   cost,
   error,
-  unreached,
+  unreached: netLog.unreached,
   NO_CONNECTION_MS,
 };

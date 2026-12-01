@@ -42,6 +42,9 @@
 //   voiceChoice: the voice chosen (Voice.choice(prefs hfVoice)): its tag() for the log, and
 //     whether it has a model (then the voice is warmed up).
 //   playCue: (name: 'HEARD' | 'SENT' | 'REPLY' | 'FAILED') → boolean (it played). Off with hfSounds.
+//   network: { offline() → boolean, watch((online) → void) → unwatch() } — whether there's an
+//     internet connection (NetState), optional.
+//   say: (text) → void — a short notice read in a voice that needs no internet, optional.
 //   microphone: { start(onFrame(pcm)) , stop() } — 16 kHz mono PCM16LE (any chunk size; cut into
 //     20 ms = 640-byte frames here); null: frames come through frame() (tests).
 //   replies: ({ sinceSeconds, ours(request), untagged() → request, onReply(request, text,
@@ -368,6 +371,11 @@ class HandsFreeCall {
         return v;
       };
     session.cues = (c) => !!prefs.get(HandsFree.SOUNDS, true) && !!opts.playCue && !!opts.playCue(c);
+    if (opts.say) session.say = opts.say;
+    if (opts.network) {
+      if (opts.network.offline()) session.connection(false);
+      this.unwatchNetwork = opts.network.watch((online) => session.connection(online));
+    }
     const live = this.startLive(sendWords, endWords);
     const choice = opts.voiceChoice || null;
     if (voice != null && 'systemStatus' in voice) voice.systemStatus = (why) => call.event("the Mac's voice: " + why);
@@ -741,6 +749,8 @@ class HandsFreeCall {
     this.session = null;
     this.lastSession = s; // The call bar shows it ended.
     if (s != null) s.end();
+    if (this.unwatchNetwork) this.unwatchNetwork();
+    this.unwatchNetwork = null;
     if (this.opts.microphone) {
       try {
         this.opts.microphone.stop();

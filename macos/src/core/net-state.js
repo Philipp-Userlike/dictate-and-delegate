@@ -79,12 +79,24 @@ class NetState {
     this.everyMs = everyMs;
     this.portsEveryMs = portsEveryMs;
     this.onChange = onChange;
+    this.watchers = new Set();
     this.current = '';
     this.ports = null;
     this.portsAt = 0;
     this.refreshing = null;
     this.soon = null;
     this.timer = null;
+  }
+
+  /** No network at the last look (route has no default): no internet. */
+  offline() {
+    return this.current === 'offline';
+  }
+
+  /** fn(online) on each change between offline and online; returns the function that stops it. */
+  watch(fn) {
+    this.watchers.add(fn);
+    return () => this.watchers.delete(fn);
   }
 
   /** The last description; "" until the first look. */
@@ -107,8 +119,10 @@ class NetState {
         const r = await run(this.exec, '/sbin/route', ['-n', 'get', 'default']);
         const d = describe(r == null ? '' : parseRoute(r), this.ports || {}, this.interfaces() || {});
         if (d !== this.current) {
+          const was = this.offline();
           this.current = d;
           this.onChange(d);
+          if (this.offline() !== was) for (const fn of this.watchers) fn(!this.offline());
         }
       } catch {
         /* Keep the last one. */

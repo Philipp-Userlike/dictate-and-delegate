@@ -213,6 +213,20 @@ test('theMacsNetworkComesFromTheDefaultRoute', async () => {
   await s.refresh();
   await s.refresh();
   assert.deepEqual(changes, ['wifi (en0), v4+v6', 'offline']);
+
+  // A call watches whether there's an internet connection: told on each change between the two.
+  const told = [];
+  const unwatch = s.watch((online) => told.push(online));
+  assert.ok(s.offline());
+  route = 'interface: en0\n';
+  await s.refresh();
+  assert.ok(!s.offline());
+  route = '';
+  await s.refresh();
+  unwatch();
+  route = 'interface: en0\n';
+  await s.refresh();
+  assert.deepEqual(told, [true, false]);
 });
 
 test('anMcpTellLogsWhoItWentToAndItsRequest', async () => {

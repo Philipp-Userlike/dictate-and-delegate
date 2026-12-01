@@ -389,6 +389,14 @@ class HandsFreeSession {
     this.events = () => {};
     /** Plays a sound, true if it did; handsfree-call's are quiet and short, and may be off. */
     this.cues = () => false;
+    /** Says a short notice aloud in a voice that needs no internet (the Mac's own). */
+    this.say = () => {};
+    /** No internet connection (connection()): what you say waits for it. */
+    this.offline = false;
+    /** Send was pressed while offline: it goes once the connection is back. */
+    this.sendWhenOnline = false;
+    /** The turn has audio kept while offline: live transcription never heard it. */
+    this.keptOffline = false;
     this.reading = 0;
     this._sent = 0;
     this.current = null;
@@ -611,6 +619,7 @@ class HandsFreeSession {
    * has no key (the whole call), or it brought no words for NO_WORDS_MS of your speech.
    */
   trouble() {
+    if (this.offline) return tr('No internet connection: what you say is kept, and goes once it\'s back');
     const l = this.live;
     if (l != null && !l.working()) return tr('Live transcription failed: %1$s', l.failure());
     if (this.liveOff !== '') return tr('Live transcription is off: no %1$s key (Settings → Hands-free)', this.liveOff);
@@ -624,6 +633,7 @@ class HandsFreeSession {
    * call bar says that in the call's first minute (liveOffRecent).
    */
   troubleShort() {
+    if (this.offline) return tr('No internet connection');
     const l = this.live;
     if (l != null && !l.working()) return tr('No live text · words at pauses');
     const ms = this.speechSinceWords;
@@ -1957,7 +1967,20 @@ class HandsFreeSession {
       let w = { text: '', parts: 0, seconds: 0, ms: 0 };
       const l = this.live;
       let streamed = this.streaming() && why !== 'seed';
-      if (streamed && why === 'pause' && seconds >= HandsFreeSession.STALL_SECONDS) {
+      if (audio.length && this.offline) {
+        // No internet: kept for when it's back (connection()); sending it now would only time
+        // out. Live transcription heard none of it, so it's written down from its audio then, not
+        // taken as noise.
+        this.keptOffline = true;
+        this.log(format('check (%s): %.1f s kept, not written down: no internet connection', why, seconds));
+        this.reason('No internet connection: %1$.0f s of what you said is kept', seconds);
+        if (button) this.sendWhenOnline = true;
+        this.sendAfterFlush = false;
+        this.sendPressed = false;
+        this.changed();
+        return;
+      }
+      if (streamed && why === 'pause' && !this.keptOffline && seconds >= HandsFreeSession.STALL_SECONDS) {
         const nt = HandsFree.normalize(l.text());
         const words = nt === '' ? 0 : nt.split(' ').length;
         if (words === 0) {
@@ -2087,6 +2110,7 @@ class HandsFreeSession {
         // next stretch, and would swallow what you say next. Not when you went on: what it has
         // now may be your new words.
         if (!wentOn && l.text().length > liveWas) this.forgetLive();
+        this.keptOffline = false;
         this.log('these words start your turn: live transcription didn\'t hear them' + (wentOn ? ' (you went on: what it hears next follows them)' : ''));
         if (wentOn) {
           // The check queued for what you said since decides, about all of it.
@@ -2438,6 +2462,28 @@ class HandsFreeSession {
     if (l != null && l.working()) l.discard();
   }
 
+  /**
+   * The internet connection went or came back. Said plainly, on screen and aloud (Philipp's call,
+   * 1 December 2026: offline, all he got was "No live text"). Offline, what you say is kept, not
+   * written down; once it's back your kept words are checked (sent with Send pressed meanwhile),
+   * and live transcription opens again when you speak.
+   */
+  connection(online) {
+    if (online === !this.offline || this._state === State.ENDED) return;
+    this.offline = !online;
+    this.log(online ? 'internet connection back' : 'no internet connection: what you say is kept until it\'s back');
+    this.reason(online ? 'Internet connection back' : 'No internet connection: what you say is kept, and goes once it\'s back');
+    if (!online) this.cue(Cue.FAILED);
+    this.cueUntil = this.clock() + HandsFreeSession.NOTICE_MS; // Its echo isn't your speech.
+    this.say(online ? tr('Connection is back.') : tr('No internet connection.'));
+    this.changed();
+    if (online && (this.turnAudio.length > 0 || this.sendWhenOnline)) {
+      const button = this.sendWhenOnline;
+      this.sendWhenOnline = false;
+      this.check(button ? 'button' : 'pause');
+    }
+  }
+
   /** Live transcription stopped working: said once, and from now on your words are written down. */
   liveFailed(why) {
     if (this.liveFailedSaid) return;
@@ -2597,6 +2643,7 @@ class HandsFreeSession {
     this.takenByYou = false;
     this.heldBack = false;
     this.batchTurn = false;
+    this.keptOffline = false;
     this.heldPhrase = '';
     if (forget) this.forgetLive();
     this.sendAfterFlush = false;
@@ -2896,6 +2943,8 @@ Object.assign(HandsFreeSession, {
   SENT_SHOWN_MS: 3000,
   /** While a sound plays (and a moment after) the microphone can't start your speech with it. */
   CUE_MS: 300,
+  /** About how long a spoken notice ("No internet connection.") plays: its echo isn't your speech. */
+  NOTICE_MS: 2000,
   /** How many reasons the screen keeps. */
   REASONS: 8,
   /** A message counts as being worked on until the chief's second reply, or this long. */

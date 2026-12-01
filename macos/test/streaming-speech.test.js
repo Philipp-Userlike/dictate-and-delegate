@@ -645,3 +645,39 @@ test('theFakeProvidersWriteDownAStretchAndATakeEndsIt', async (t) => {
     fake.kill();
   }
 });
+
+test('noInternetIsntAFailureItConnectsWhenYouSpeakAgainAndADroppedConnectionReopens', async () => {
+  // Philipp's call, 1 December 2026: offline, live transcription gave up for the whole call.
+  const nobody = await rawServer(() => {});
+  const refused = `ws://127.0.0.1:${nobody.port}/v3/ws`;
+  await nobody.close(); // Nobody listens there now: the connection is refused.
+  const p = await Provider.start();
+  try {
+    await pointed(refused, async () => {
+      const events = [];
+      let now = 1_000_000;
+      const s = S.create(S.AAI_PRO, 'k', []);
+      s.clock = () => now;
+      s.events = (e) => events.push(e);
+      s.speech();
+      await until(() => events.some((e) => e.includes("couldn't reach the provider")));
+      assert.ok(s.working(), 'not a failure: ' + events.join('\n'));
+      StreamingSpeech.assemblyAiUrl = p.url(); // The connection is back.
+      s.speech();
+      await sleep(50);
+      assert.equal(p.connections, 0, 'not tried again before RETRY_MS');
+      now += S.RETRY_MS;
+      s.speech();
+      await until(() => p.connections === 1);
+      await until(() => s.openedMs >= 0);
+      p.latest.terminate(); // The network drops it (1006).
+      await until(() => events.some((e) => e.includes('the connection was lost')));
+      assert.ok(s.working());
+      s.speech();
+      await until(() => p.connections === 2);
+      s.close();
+    });
+  } finally {
+    await p.close();
+  }
+});

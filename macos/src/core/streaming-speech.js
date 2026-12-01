@@ -59,6 +59,8 @@ const IDLE_MS = 60_000;
 const RING_MS = 2000;
 /** Audio goes out in chunks of this much (the providers want 50 ms to 1 s). */
 const CHUNK_MS = 100;
+/** Couldn't reach the provider (no internet): tried again this long after, when you speak. */
+const RETRY_MS = 2000;
 
 // ------------------------------------------------------------------ the WebSocket
 
@@ -199,6 +201,9 @@ class StreamingSpeech {
     this.chunk = [];
     this.chunkBytes = 0;
     this.lastSpeech = -1e15;
+    /** Not tried again before this (the provider couldn't be reached), and whether that's logged. */
+    this.retryAt = 0;
+    this.unreachedSaid = false;
     /** How long it took to open the last time (-1: not yet; for the log). */
     this.openedMs = -1;
     this.sender = new SerialQueue();
@@ -359,6 +364,7 @@ class StreamingSpeech {
   /** In order: opens the connection, then sends what the ring kept. */
   async connect() {
     if (this.failed || this.connecting || this.closed || (this.socket && this.socket.open())) return;
+    if (this.clock() < this.retryAt) return;
     this.connecting = true;
     const start = this.clock();
     const session = this.newSession();
@@ -385,8 +391,14 @@ class StreamingSpeech {
               this.events(`streaming transcription: the provider ended the session${why ? ' (' + why + ')' : ''}; it opens again when you speak`);
               return;
             }
+            if (code === 1006 || code === 1005) {
+              // The connection dropped (the network went): opened again when you speak.
+              this.socket = null;
+              this.events(`streaming transcription: the connection was lost${why ? ' (' + why + ')' : ''}; it opens again when you speak`);
+              return;
+            }
             // Closed by the provider while in use: why (a bad key, no credit, its limit).
-            this.fail((why || 'connection lost') + (code === 1006 || code === 1005 ? '' : ` (${code})`));
+            this.fail(`${why || 'connection lost'} (${code})`);
           },
         },
         10_000,
@@ -397,12 +409,22 @@ class StreamingSpeech {
         return;
       }
       this.socket = ws;
+      this.retryAt = 0;
+      this.unreachedSaid = false;
       this.openedMs = this.clock() - start;
       this.openSince = this.clock();
       this.events(format('streaming transcription (%s) open in %d ms', this.choice.model, this.openedMs));
       while (this.ring.length) this.sendAudio(ws, this.ring.shift());
     } catch (ex) {
-      this.fail("couldn't connect: " + ex.message);
+      if (!netLog.unreached(ex)) {
+        this.fail("couldn't connect: " + ex.message);
+        return;
+      }
+      // No internet: not a failure of live transcription. Tried again when you speak, once the
+      // connection is back (Philipp's call, 1 December 2026: offline, it gave up for the call).
+      this.retryAt = this.clock() + RETRY_MS;
+      if (!this.unreachedSaid) this.events(`streaming transcription: couldn't reach the provider (${ex.message}); tried again when you speak`);
+      this.unreachedSaid = true;
     } finally {
       this.connecting = false;
     }
@@ -705,5 +727,6 @@ module.exports = {
   IDLE_MS,
   RING_MS,
   CHUNK_MS,
+  RETRY_MS,
   BYTES_PER_SECOND,
 };

@@ -227,6 +227,8 @@ function createCall({ ctx, audio, shell }) {
         audio.tone(pcm, rate);
         return true;
       },
+      network: ctx.netState,
+      say: (text) => sayThrough(audio, text, prefs.get('macVoice', ''), {}),
       microphone: {
         start: (onFrame) =>
           audio.micStart({ call: true, deviceId: prefs.get('micDevice', '') }, onFrame, (why) => {

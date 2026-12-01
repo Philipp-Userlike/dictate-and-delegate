@@ -113,6 +113,7 @@ async function createContext({ log: baseLog } = {}) {
   const listeners = new Map();
   const ctx = {
     files,
+    netState,
     log,
     prefs,
     vault,

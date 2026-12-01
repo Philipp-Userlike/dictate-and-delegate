@@ -414,6 +414,45 @@ test('aTryOfWritingDownGivenUpIsAbortedAndLongerAudioGetsMoreTime', async () => 
   assert.ok(signals.every((s) => s.aborted), 'each try given up was aborted');
 });
 
+test('withoutInternetItSaysSoKeepsWhatYouSayAndSendsItOnceItsBack', async () => {
+  // Philipp's call, 1 December 2026: offline, all he got was "No live text".
+  const f = new Fake('Book the table for four tonight. Over.');
+  new FakeLive(f);
+  const said = [];
+  f.session.say = (t) => said.push(t);
+  f.quiet(1000);
+  f.session.connection(false);
+  assert.deepEqual(said, ['No internet connection.']);
+  assert.equal(f.session.troubleShort(), 'No internet connection');
+  assert.ok(reasons(f).includes('No internet connection'), reasons(f));
+  f.now.addAndGet(HandsFreeSession.NOTICE_MS);
+  for (let i = 0; i < 4; i++) f.speak(); // 4.8 s without live words: there's no connection.
+  f.quiet(1200);
+  await until(() => f.logText().includes('kept, not written down: no internet connection'), f.logText());
+  assert.equal(f.transcriptions, 0, 'not tried offline');
+  assert.ok(!f.logText().includes('noise'), 'not taken as noise');
+  f.session.connection(true);
+  assert.deepEqual(said, ['No internet connection.', 'Connection is back.']);
+  await until(() => f.sent.length === 1, f.logText());
+  assert.equal(f.sent[0], 'Book the table for four tonight.');
+  assert.equal(f.session.troubleShort(), '');
+});
+
+test('sendPressedWithoutInternetGoesOnceItsBack', async () => {
+  const f = new Fake('Book the table.');
+  new FakeLive(f);
+  f.quiet(1000);
+  f.session.connection(false);
+  f.now.addAndGet(HandsFreeSession.NOTICE_MS);
+  f.speak();
+  f.session.sendNow();
+  await until(() => f.logText().includes('check (button)') && f.logText().includes('kept, not written down'), f.logText());
+  assert.equal(f.sent.length, 0);
+  f.session.connection(true);
+  await until(() => f.sent.length === 1, f.logText());
+  assert.equal(f.sent[0], 'Book the table.');
+});
+
 // ------------------------------------------------------------------ the send word, checked by Jev
 
 test('overThatsAWordOfTheSentenceIsHeldBackByJevAndTheTurnGoesOn', async () => {
