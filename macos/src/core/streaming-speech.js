@@ -36,9 +36,13 @@ function choiceOf(id, name, note, provider, model, perHour) {
 /**
  * Measured on Philipp's dictations (October 2026): Universal-3.6 Pro made the fewest
  * meaning-changing mistakes (8 in 18 minutes), ElevenLabs 13 (and once dropped 30 s), Universal
- * Streaming English 16 but is the quickest and cheapest.
+ * Streaming English 16 but is the quickest and cheapest. Universal-3.6 Pro's successor for voice
+ * agents, STT-3.7 Realtime Agent (November 2026), has a lower error rate on calls by AssemblyAI's
+ * figures (4.53% vs 5.26%, half the missed names) and delivers the final text in about half the
+ * time; it costs the same and speaks the same protocol. The choice keeps its id, so a saved
+ * "aai-pro" moves to it.
  */
-const AAI_PRO = choiceOf('aai-pro', 'AssemblyAI Universal-3.6 Pro', 'most accurate', ASSEMBLYAI, 'universal-3-6-pro', 0.45),
+const AAI_PRO = choiceOf('aai-pro', 'AssemblyAI STT-3.7 Realtime Agent', 'most accurate', ASSEMBLYAI, 'assemblyai-stt-3-7-realtime-agent', 0.45),
   ELEVEN = choiceOf('eleven', 'ElevenLabs Scribe v2 Realtime', 'second best', ELEVENLABS, 'scribe_v2_realtime', 0.39),
   AAI_EN = choiceOf('aai-en', 'AssemblyAI Universal Streaming (English)', 'fastest, cheapest, less accurate', ASSEMBLYAI, 'universal-streaming-english', 0.15);
 
@@ -616,6 +620,18 @@ class AssemblyAi extends StreamingSpeech {
   message(text) {
     const m = JSON.parse(text);
     const type = str(m.type);
+    if (type === 'Begin') {
+      // AssemblyAI silently ignores a parameter it doesn't know, so a misspelt model would fall
+      // back unnoticed: the model its Begin message reports is logged, and flagged when it isn't
+      // the one asked for.
+      const used = m.configuration && m.configuration.model != null ? str(m.configuration.model) : '';
+      this.events(
+        used === this.choice.model || used === ''
+          ? `streaming transcription: AssemblyAI ${used === '' ? "didn't say which model it uses" : 'uses ' + used}`
+          : `streaming transcription: AssemblyAI uses ${used}, not ${this.choice.model} as asked`,
+      );
+      return;
+    }
     if (type === 'Turn') {
       const order = int(m.turn_order, -1);
       let dropped = this.droppedTurn;

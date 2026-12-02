@@ -629,7 +629,7 @@ test('theFakeProvidersWriteDownAStretchAndATakeEndsIt', async (t) => {
     }
     const log = (await (await fetch(base + '/test/log')).json()).log;
     const opened = log.filter((e) => e.kind === 'open');
-    assert.ok(opened[0].query.includes('speech_model=universal-3-6-pro'), opened[0].query);
+    assert.ok(opened[0].query.includes('speech_model=assemblyai-stt-3-7-realtime-agent'), opened[0].query);
     assert.ok(opened[0].query.includes('keyterms_prompt=%5B%22over%22%5D'), opened[0].query);
     assert.ok(opened[1].query.includes('model_id=scribe_v2_realtime'), opened[1].query);
     assert.equal(log.filter((e) => e.kind === 'force').length, 2);
@@ -675,6 +675,27 @@ test('noInternetIsntAFailureItConnectsWhenYouSpeakAgainAndADroppedConnectionReop
       assert.ok(s.working());
       s.speech();
       await until(() => p.connections === 2);
+      s.close();
+    });
+  } finally {
+    await p.close();
+  }
+});
+
+test('theModelAssemblyAiSaysItUsesIsLoggedAndADifferentOneIsFlagged', async () => {
+  // AssemblyAI ignores a parameter it doesn't know, so a misspelt model would fall back silently.
+  const p = await Provider.start();
+  try {
+    await pointed(p.url(), async () => {
+      const events = [];
+      const s = S.create(S.AAI_PRO, 'k', []);
+      s.events = (e) => events.push(e);
+      s.speech();
+      await until(() => s.openedMs >= 0);
+      p.send(`{"type":"Begin","id":"x","configuration":{"model":"${S.AAI_PRO.model}"}}`);
+      await until(() => events.some((e) => e.endsWith('AssemblyAI uses ' + S.AAI_PRO.model)));
+      p.send('{"type":"Begin","id":"y","configuration":{"model":"universal-3-6-pro"}}');
+      await until(() => events.some((e) => e.endsWith(`AssemblyAI uses universal-3-6-pro, not ${S.AAI_PRO.model} as asked`)));
       s.close();
     });
   } finally {
