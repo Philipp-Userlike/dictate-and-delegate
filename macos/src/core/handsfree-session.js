@@ -36,8 +36,10 @@
 // Injected interfaces (all may return promises where marked async):
 //   transcriber: (wav: Buffer, signal: AbortSignal or null) → async string, or
 //     { transcribe(wav, signal) }. Throws when it fails; the signal aborts a try that was given up.
-//   judge (property): (said) → async Verdict { choice, send, end, cost (Number|null) }, or
-//     { judge(said) }; null: the send and end words decide. Throws when it can't tell.
+//   judge (property): (said, context) → async Verdict { choice, send, end, cost (Number|null) },
+//     or { judge(said, context) }; context: { candidate, pauseBeforeMs, quietAfterMs } about a
+//     send word at the end ({} without one). null: the send and end words decide. Throws when it
+//     can't tell.
 //   sender: { newRequest?() → string, async send(said, request) } — send throws PartlySent when
 //     only one of the chief and the talker got it, anything else when nobody did.
 //   speaker: { async prepare(request, text) → prepared (never throws), play(request, text,
@@ -263,6 +265,8 @@ class HandsFreeSession {
     this.pauseFrames = Math.max(1, Math.trunc(pauseMs / Segmenter.FRAME_MS));
     this.gate = gate;
     this.sendWords = sendWords;
+    /** The send words as the speech model may write them ("or" for "over"): candidates Jev judges. */
+    this.sendHeard = HandsFree.sendCandidates(sendWords);
     this.endWords = endWords;
     this.transcriber = typeof transcriber === 'function' ? transcriber : (wav, signal) => transcriber.transcribe(wav, signal);
     this.sender = sender;
@@ -1150,7 +1154,7 @@ class HandsFreeSession {
     if (this._state === State.READING && this.streaming() && HandsFree.normalize(text).split(' ').length >= HandsFreeSession.BARGE_WORDS)
       this.bargeIn(this.reading, text);
     const ending =
-      text === '' ? null : HandsFree.endsWith(text, this.endWords) != null ? 'end' : HandsFree.endsWith(text, this.sendWords) != null ? 'send' : null;
+      text === '' ? null : HandsFree.endsWith(text, this.endWords) != null ? 'end' : HandsFree.endsWith(text, this.sendHeard) != null ? 'send' : null;
     if (this._state !== State.LISTENING || !this.streaming() || text === '' || !this.floorIsYours()) {
       if (ending != null)
         this.phraseSkipped(
@@ -1200,7 +1204,7 @@ class HandsFreeSession {
     }
     this.keyword = true;
     this.keywordAt = this.clock();
-    this.phraseWord = HandsFreeSession.matched(text, phrase === 'end' ? this.endWords : this.sendWords);
+    this.phraseWord = HandsFreeSession.matched(text, phrase === 'end' ? this.endWords : this.sendHeard);
     this.log('live text ends with the ' + phrase + ' phrase: "' + tail(text) + '"');
     this.check(phrase === 'end' ? 'end phrase' : 'send phrase');
   }
@@ -1232,7 +1236,7 @@ class HandsFreeSession {
     if (why.startsWith('nobody had the floor'))
       this.reason(
         'Heard %1$s, but your voice didn\'t count as speech (too quiet against the background?): not sent',
-        quote(HandsFreeSession.matched(text, phrase === 'end' ? this.endWords : this.sendWords)),
+        quote(HandsFreeSession.matched(text, phrase === 'end' ? this.endWords : this.sendHeard)),
       );
   }
 
@@ -2159,7 +2163,7 @@ class HandsFreeSession {
    * the wait; then the model is asked for its final text, and if that still ends with the phrase
    * the turn goes (or the call ends) without waiting for a pause. A phrase mid-sentence ("until
    * the period is over", "game over and …") sends nothing when you go on after it, or when Jev is
-   * sure you're mid-sentence (PHRASE_HOLD_BELOW).
+   * not sure enough that it was meant to send (PHRASE_SEND_AT).
    */
   async phrase(end) {
     const l = this.live;
@@ -2182,7 +2186,7 @@ class HandsFreeSession {
     // Asked at once: its answer comes while the quiet after the phrase is waited for. The send
     // word said twice or more in a row isn't asked about (null): it goes.
     const said = (this.turnPrefix + ' ' + l.text()).trim();
-    const asked = !end && this.repeatedSend(said) ? null : this.ask(said);
+    const asked = !end && this.repeatedSend(said) ? null : this.ask(said, this.endingContext(said, null));
     try {
       await this.phraseChecked(end, l, asked);
     } finally {
@@ -2191,7 +2195,7 @@ class HandsFreeSession {
   }
 
   async phraseChecked(end, l, asked) {
-    const words = end ? this.endWords : this.sendWords;
+    const words = end ? this.endWords : this.sendHeard;
     const need = end ? HandsFreeSession.END_QUIET_MS : HandsFreeSession.SEND_QUIET_MS;
     const waited = performance.now();
     const until = waited + HandsFreeSession.PHRASE_WAIT_MS;
@@ -2245,12 +2249,11 @@ class HandsFreeSession {
         this.log(why + ': not ended, the turn goes on');
         return;
       }
-    } else if (v != null && v.send < HandsFreeSession.PHRASE_HOLD_BELOW) {
-      // "Over" as a word of the sentence ("until the period is over"), Jev clearly sure: the turn
-      // goes on, and the same text doesn't ask again (the live text repeats it until you say more).
-      // Say it again to send anyway.
+    } else if (v != null && v.send < HandsFreeSession.PHRASE_SEND_AT) {
+      // "Over" as a word of the sentence ("let's go over"): the turn goes on, and the same text
+      // doesn't ask again (the live text repeats it until you say more). Say it again to send.
       this.heldPhrase = HandsFree.normalize(asked.said);
-      this.log(format('send phrase: Jev is sure you\'re mid-sentence (done %.2f): not sent, the turn goes on', v.send));
+      this.log(format('send phrase: Jev says you\'re not done (done %.2f): not sent, the turn goes on', v.send));
       this.notDone(v);
       this.changed();
       return;
@@ -2275,7 +2278,7 @@ class HandsFreeSession {
       return;
     }
     const took = this.clock() - start;
-    const cut = HandsFree.endsWith(text, end ? this.endWords : this.sendWords);
+    const cut = HandsFree.endsWith(text, end ? this.endWords : this.sendHeard);
     const audio = this.turnAudio.slice();
     const prefix = this.turnPrefix;
     const notEnding = cut == null ? format('the final text in %d ms doesn\'t end with the phrase ("%s")', took, tail(text)) : null;
@@ -2312,8 +2315,9 @@ class HandsFreeSession {
       this.end();
       return;
     }
-    if (rest === '') {
-      // The live text was just taken: nothing of it to drop (dropping would lose what you say next).
+    if (rest === '' || HandsFree.onlySendWords(rest, this.sendWords)) {
+      // Nothing but send words ("Over, over") is never a message. The live text was just taken:
+      // nothing of it to drop (dropping would lose what you say next).
       if (this.clock() - this.sentAt < 10_000) {
         this.log('the send word came after your message went: nothing more to send');
         this.reason('Send word heard: your message had already gone');
@@ -2328,9 +2332,29 @@ class HandsFreeSession {
     this.send(rest, 'send phrase', audio.length, prefix);
   }
 
+  /**
+   * What Jev hears about the end of what you said: the send-word candidate at the very end (as
+   * heard: "or" may be "over"), the silence before it (from live transcription's word times) and
+   * the quiet since (null: not known yet).
+   */
+  endingContext(said, quietAfterMs) {
+    if (HandsFree.endsWith(said, this.sendHeard) == null) return {};
+    const l = this.live;
+    const gap = l != null && this.streaming() ? l.gapBeforeLastWord() : null;
+    return { candidate: HandsFree.normalize(said).split(' ').pop(), pauseBeforeMs: gap, quietAfterMs };
+  }
+
   /** A question to Jev on its way (in the background): its answer, or why there is none. */
-  ask(said) {
+  ask(said, context = {}) {
     const session = this;
+    if (context.candidate)
+      this.log(
+        format(
+          'asking Jev about "%s" at the end (%s silence before it)',
+          context.candidate,
+          context.pauseBeforeMs == null ? 'unknown' : Math.round(context.pauseBeforeMs) + ' ms',
+        ),
+      );
     const asked = {
       said,
       answer: null,
@@ -2367,7 +2391,7 @@ class HandsFreeSession {
       else {
         asked.answer = (async () => {
           try {
-            return await j(said);
+            return await j(said, context);
           } finally {
             asked.answered = session.clock();
           }
@@ -2382,7 +2406,7 @@ class HandsFreeSession {
   judgeFn() {
     const j = this.judge;
     if (j == null) return null;
-    return typeof j === 'function' ? j : (said) => j.judge(said);
+    return typeof j === 'function' ? j : (said, context) => j.judge(said, context);
   }
 
   /** Logs Jev's answer: what it chose, how sure it is, what it cost. */
@@ -2402,7 +2426,7 @@ class HandsFreeSession {
 
   /** Whether a turn's text ends with the send word said twice or more in a row. */
   repeatedSend(text) {
-    return HandsFree.endings(text, this.sendWords) >= 2;
+    return HandsFree.endings(text, this.sendHeard) >= 2;
   }
 
   /** Says why your turn wasn't sent, from Jev's answer. */
@@ -2526,7 +2550,7 @@ class HandsFreeSession {
     const j = this.judgeFn();
     if (j != null && !repeated) {
       try {
-        v = await j(text);
+        v = await j(text, this.endingContext(text, this.segmenter.silentMs()));
       } catch (ex) {
         failed = message(ex);
       }
@@ -2541,15 +2565,16 @@ class HandsFreeSession {
       return;
     }
     const ended = HandsFree.endsWith(text, this.endWords);
-    const over = HandsFree.endsWith(text, this.sendWords);
+    const over = HandsFree.endsWith(text, this.sendHeard);
     // Only Jev's clear answer sends or ends; the words decide only without Jev at all. Ending with
-    // the send word, the turn goes unless Jev is sure you're mid-sentence; said twice, it goes.
+    // a send word (as heard), Jev needs less to send it (PHRASE_SEND_AT rather than SEND_AT); said
+    // twice, it goes.
     const noJev = this.judge == null;
     const end = v != null ? v.end >= HandsFreeSession.END_AT : noJev && ended != null;
     const done =
       repeated ||
       (v != null
-        ? v.send >= (over != null ? HandsFreeSession.PHRASE_HOLD_BELOW : HandsFreeSession.SEND_AT)
+        ? v.send >= (over != null ? HandsFreeSession.PHRASE_SEND_AT : HandsFreeSession.SEND_AT)
         : noJev && over != null && HandsFree.normalize(text) !== this.heldPhrase);
     if (failed != null)
       this.reason(
@@ -2571,8 +2596,9 @@ class HandsFreeSession {
     if (done) {
       // What goes is the whole pass's text: it decides what's left once the send word is off.
       const sent = await finalText(text);
-      const cut = HandsFree.endsWith(sent, this.sendWords);
-      const rest = sent === text ? (over != null ? over : text) : cut != null ? cut : sent;
+      const cut = HandsFree.endsWith(sent, this.sendHeard);
+      const kept = sent === text ? (over != null ? over : text) : cut != null ? cut : sent;
+      const rest = HandsFree.onlySendWords(kept, this.sendWords) ? '' : kept; // "Over, over": never a message.
       if (this.stale(version)) {
         // You went on while it was written down whole: checked at your next pause.
         if (this.streaming()) {
@@ -2993,20 +3019,19 @@ Object.assign(HandsFreeSession, {
   STRAY_MS: 3000,
   /**
    * At these probabilities a turn is sent, or the call ended: Jev is clearly sure. A pause only
-   * asks (a send word asks too, but needs much less: PHRASE_HOLD_BELOW); when Jev can't answer
+   * asks (a send word asks too, but needs less: PHRASE_SEND_AT); when Jev can't answer
    * nothing is sent (the send word decides only without Jev, or said twice).
    */
   SEND_AT: 0.7,
   END_AT: 0.8,
   /**
-   * A turn ending with the send word goes unless Jev is clearly sure you're mid-sentence (done
-   * below this): saying it is a clear wish to send. Said twice or more in a row ("Over. Over.") it
-   * goes without asking Jev. Philipp's calls, 6 November 2026: Jev gave "…the advantages of those
-   * options. Over." 0.68 and "…Well, over." 0.37, and saying it again made it less sure (0.66,
-   * 0.50), so it took the Send button. The one it was right to hold that morning, "…switch between
-   * them. End the over." (he went on: "End the robot. Overlay."), got 0.26.
+   * A turn ending with a send word (as heard: "or" for "over" too) goes when Jev, told about it and
+   * the pauses around it, is at least this sure it was meant to send. Said twice or more in a row
+   * ("Over. Over.") it goes without asking Jev. On 99 labelled turns from Philipp's calls and
+   * dictations (scripts/qa/turn-eval.js, 3 December 2026) 0.6 sent 56 of 62 and misfired on 3 of
+   * 37; the earlier rule (send unless under 0.3, exact "over" only) sent 52 and misfired on 4.
    */
-  PHRASE_HOLD_BELOW: 0.3,
+  PHRASE_SEND_AT: 0.6,
   /** Writing down took this long: shown as slow. */
   SLOW_WRITING_MS: 4000,
   /**

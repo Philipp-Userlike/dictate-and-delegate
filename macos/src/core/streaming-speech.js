@@ -306,6 +306,11 @@ class StreamingSpeech {
     return this._failure;
   }
 
+  /** The silence before the last word heard, in ms, or null when the provider gives no timings. */
+  gapBeforeLastWord() {
+    return null;
+  }
+
   /** It can't be used for this call any more: why, once. */
   fail(why) {
     if (this.failed) return;
@@ -573,6 +578,26 @@ class AssemblyAi extends StreamingSpeech {
     /** The dropped turn hadn't shown up yet (a guess: the next one), and when it was dropped. */
     this.guessed = false;
     this.droppedAt = 0;
+    /** The live turn's words with their times ({ start, end } ms), and when the turn before ended. */
+    this.timed = { order: -1, words: [] };
+    this.endBefore = null;
+  }
+
+  /** From AssemblyAI's word timings: an "over" said on its own after a pause shows as a long gap. */
+  gapBeforeLastWord() {
+    const w = this.timed.words;
+    if (w.length >= 2) return w[w.length - 1].start - w[w.length - 2].end;
+    if (w.length === 1 && this.endBefore != null) return w[0].start - this.endBefore;
+    return null;
+  }
+
+  /** Keeps the words' times of the turn this message is about. */
+  times(m, order) {
+    if (!Array.isArray(m.words) || m.words.length === 0) return;
+    const words = m.words.filter((x) => x && typeof x.start === 'number' && typeof x.end === 'number');
+    if (!words.length) return;
+    if (order !== this.timed.order && this.timed.words.length) this.endBefore = this.timed.words[this.timed.words.length - 1].end;
+    this.timed = { order, words };
   }
 
   byTurn() {
@@ -585,6 +610,8 @@ class AssemblyAi extends StreamingSpeech {
     // (Philipp's call, 27 October 2026: "Okay." and then "Over." sent nothing).
     this.lastTurn = this.liveTurn = this.droppedTurn = -1;
     this.guessed = false;
+    this.timed = { order: -1, words: [] }; // A new session's times start at 0 again.
+    this.endBefore = null;
   }
 
   dropped(nothingYet) {
@@ -644,6 +671,7 @@ class AssemblyAi extends StreamingSpeech {
         if (m.end_of_turn === true) this.lastTurn = Math.max(this.lastTurn, order);
         return;
       }
+      this.times(m, order);
       const formatted = this.choice.model !== AAI_EN.model || m.turn_is_formatted === true;
       if (m.end_of_turn === true && formatted) {
         // One final per turn (Universal-3.6 Pro sent one each in Philipp's runs; a repeat is dropped).

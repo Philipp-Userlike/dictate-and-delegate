@@ -362,8 +362,8 @@ class HandsFreeCall {
     session.onEvent((e) => call.event(e));
     // At each longer pause Jev says whether the turn is done (sent) or you want to end the call.
     if (opts.judge)
-      session.judge = async (said) => {
-        const v = await opts.judge(said, { sendWords, endWords });
+      session.judge = async (said, context) => {
+        const v = await opts.judge(said, { sendWords, endWords, context });
         if (v && v.cost != null) {
           call.cost = decimal.add(call.cost, decimal.of(v.cost));
           call.callCost = decimal.add(call.callCost, decimal.of(v.cost));

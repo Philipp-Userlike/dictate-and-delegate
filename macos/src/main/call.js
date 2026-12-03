@@ -212,7 +212,7 @@ function createCall({ ctx, audio, shell }) {
       sendFailed: (request, why, partly) =>
         ctx.outbox && ctx.outbox.failure('call:' + request, 'call', 'Hands-free message ' + request + (partly ? ' (the talker got it)' : ''), why),
       hintWords: profile.hintWords(),
-      judge: (said, { sendWords, endWords }) => jev.turn(openRouter, said, sendWords, endWords),
+      judge: (said, { sendWords, endWords, context }) => jev.turn(openRouter, said, sendWords, endWords, { context }),
       createLive: (keyterms, { onText, onFailure, log }) => {
         const c = streaming.choice(prefs.get(HandsFree.LIVE_MODEL, streaming.DEFAULT.id));
         const key = vault.get(streaming.keyName(c));

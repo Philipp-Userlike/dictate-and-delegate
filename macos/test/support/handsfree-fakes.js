@@ -267,6 +267,10 @@ class FakeLive {
 
   speech() {}
 
+  gapBeforeLastWord() {
+    return this.gap == null ? null : this.gap;
+  }
+
   text() {
     return this.current;
   }
