@@ -137,6 +137,13 @@ function start() {
       audio.micStop();
       audio.win.destroy();
     } catch {}
+    // Quitting once stalled with the windows gone and the app still running, so nothing could
+    // record until it was force-stopped (3 December 2026, on macOS's "Quit & Reopen" after
+    // allowing system audio): past this, it exits.
+    setTimeout(() => {
+      ctx.log('app: quitting stalled for 5 s: exiting');
+      app.exit(0);
+    }, 5000).unref();
   });
 
   app.whenReady().then(() => ready().catch((e) => {

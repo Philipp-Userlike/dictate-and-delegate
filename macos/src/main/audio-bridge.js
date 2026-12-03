@@ -31,11 +31,16 @@ class AudioBridge {
     // (a Core Audio tap); a screen goes with the request because Chromium wants a video track,
     // and the hidden audio window (renderer/audio.js) stops the video track at once.
     this.win.webContents.session.setDisplayMediaRequestHandler((_request, callback) => {
+      // callback() without streams refuses it; the audio window then says how to allow it.
       desktopCapturer.getSources({ types: ['screen'] }).then(
-        (sources) => callback({ video: sources[0], audio: 'loopback' }),
+        (sources) => {
+          if (sources.length) return callback({ video: sources[0], audio: 'loopback' });
+          log("audio: macOS lists no screen: Screen & System Audio Recording isn't allowed (yet)");
+          callback();
+        },
         (e) => {
           log(`audio: no screen to capture the Mac's sound with (${e.message})`);
-          callback({});
+          callback();
         },
       );
     });
@@ -171,7 +176,7 @@ class AudioBridge {
         r.error === 'microphone-denied'
           ? 'Dictate & Delegate may not use the microphone. Allow it in System Settings → Privacy & Security → Microphone.'
           : r.error === 'system-audio-denied'
-            ? "Dictate & Delegate may not record what the Mac plays. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then press Start again."
+            ? "Dictate & Delegate may not record what the Mac plays. Allow it in System Settings → Privacy & Security → Screen & System Audio Recording. macOS then asks to quit and reopen Dictate & Delegate; after that, press Start again."
             : r.error,
       );
     }
