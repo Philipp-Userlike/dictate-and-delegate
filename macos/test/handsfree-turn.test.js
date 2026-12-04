@@ -83,18 +83,17 @@ test('whileAReplysAudioIsFetchedTheFloorStaysOpenAndYouCanTalk', async () => {
   // Not read yet: the microphone is on and the floor open.
   assert.equal(f.session.state(), State.LISTENING);
   assert.equal(f.session.floor(), HandsFreeSession.Floor.OPEN);
-  f.speak(); // You take it meanwhile: a new turn, the reply waits until your message goes.
+  f.speak(); // You take it meanwhile: a new turn, the reply waits.
   fetched.countDown();
   await sleep(100);
   assert.equal(f.spoken.length, 0);
   assert.equal(f.session.held(), 1);
   f.quiet(1200);
   await until(() => f.sent.length === 1);
-  assert.equal(f.sent[0], 'Wait, one more thing.\n\n[not played: "Here\'s the answer."]');
-  f.session.tick();
-  await sleep(150);
-  assert.equal(f.spoken.length, 0, 'never played after your turn either');
-  assert.ok(f.dropped.includes('Here\'s the answer.'), 'its voice let go');
+  assert.equal(f.sent[0], 'Wait, one more thing.');
+  // Once your message went, the floor is free: it plays.
+  await until(() => f.spoken.length === 1);
+  assert.deepEqual(f.spoken, ['Here\'s the answer.']);
 });
 
 test('audioThatNeverStartsIsGivenUpSoonAndNotedAsNotHeard', async () => {
@@ -210,7 +209,7 @@ test('aTranscriptionThatFailsKeepsYourWordsAndTheNextCheckTriesAgain', async () 
   f.quiet(1000);
   await f.talk();
   await until(() => f.session.error() !== '');
-  // Your turn is kept: a reply arriving now is for before it, and dropped.
+  // Your turn is kept: a reply arriving now waits until it ends.
   assert.equal(f.session.floor(), HandsFreeSession.Floor.YOU);
   f.session.reply('r0', 'Read now.');
   f.quiet(400);
@@ -219,9 +218,9 @@ test('aTranscriptionThatFailsKeepsYourWordsAndTheNextCheckTriesAgain', async () 
   f.transcripts.push('Book the hotel. Over.');
   await f.talk();
   await until(() => f.sent.length === 1);
-  assert.equal(f.sent[0], 'Book the hotel.\n\n[not played: "Read now."]');
-  await sleep(150);
-  assert.equal(f.spoken.length, 0);
+  assert.equal(f.sent[0], 'Book the hotel.');
+  await until(() => f.spoken.length === 1);
+  assert.deepEqual(f.spoken, ['Read now.']);
 });
 
 test('aReplyLongerThanItsEstimateIsNeverCutWhileItsAudioPlays', async () => {
@@ -322,7 +321,9 @@ test('whenJevSaysYoureNotDoneAndYouStayQuietTheWaitingReplyPlaysAndYourWordsWait
   assert.equal(f.sent[0], 'I\'m still thinking about the hotel.');
 });
 
-test('aReplyArrivingWhileYouTalkIsDroppedWhenYourMessageGoesAndNeverPlays', async () => {
+test('aReplyArrivingWhileYouTalkWaitsAndPlaysOnceYourMessageWent', async () => {
+  // Philipp, 4 December 2026: replies that arrived while he talked were dropped when his message
+  // went, and he never heard them.
   const f = new Fake('I was thinking about the trip');
   f.quiet(1000);
   f.speak();
@@ -333,10 +334,9 @@ test('aReplyArrivingWhileYouTalkIsDroppedWhenYourMessageGoesAndNeverPlays', asyn
   f.quiet(1600);
   f.session.sendNow();
   await until(() => f.sent.length === 1);
-  assert.equal(f.sent[0], 'I was thinking about the trip\n\n[not played: "Your table is booked."]');
-  f.session.tick();
-  await sleep(150);
-  assert.equal(f.spoken.length, 0, 'not after your turn either');
+  assert.equal(f.sent[0], 'I was thinking about the trip', 'no "not played" note: it still plays');
+  await until(() => f.spoken.length === 1);
+  assert.deepEqual(f.spoken, ['Your table is booked.']);
 });
 
 test('clattersAndItsOwnEchoNeverStopAReply', async () => {

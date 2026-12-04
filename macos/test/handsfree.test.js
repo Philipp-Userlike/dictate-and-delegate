@@ -172,7 +172,7 @@ test('aReplyPlaysAtOnceInSilenceAndRightAfterYourMessageWent', async () => {
   await until(() => f.spoken.length === 2);
 });
 
-test('aReplyArrivingWhileYourMessageIsWrittenDownIsDroppedOneForItWaitsUntilItsSent', async () => {
+test('aReplyArrivingWhileYourMessageIsWrittenDownPlaysAfterItThenTheOneForIt', async () => {
   const f = new Fake('Is the table booked? Over.');
   const slow = latch();
   f.slow = slow;
@@ -181,7 +181,7 @@ test('aReplyArrivingWhileYourMessageIsWrittenDownIsDroppedOneForItWaitsUntilItsS
   try {
     f.quiet(1000);
     await f.talk();
-    // From before your turn: it waits, and is dropped when your message goes; never played.
+    // From before your turn: it waits while your turn goes on.
     f.session.reply('r0', 'Here\'s what I found.');
     assert.equal(f.session.held(), 1);
     f.quiet(3000);
@@ -196,38 +196,39 @@ test('aReplyArrivingWhileYourMessageIsWrittenDownIsDroppedOneForItWaitsUntilItsS
     assert.equal(f.spoken.length, 0);
     f.slowBb.countDown();
     await until(() => f.sent.length === 1);
-    assert.equal(f.sent[0], 'Is the table booked?\n\n[not played: "Here\'s what I found."]');
-    await until(() => f.spoken.length === 1);
-    assert.deepEqual(f.spoken, ['The table is booked.']);
+    assert.equal(f.sent[0], 'Is the table booked?');
+    // In the order they came.
+    await hear(f, 1);
+    await until(() => f.spoken.length === 2);
+    assert.deepEqual(f.spoken, ['Here\'s what I found.', 'The table is booked.']);
   } finally {
     slow.countDown();
     HandsFreeSession.writeTimeoutMs = timeout;
   }
 });
 
-test('aReplyToAnOlderMessageIsntPlayedAndTheNextMessageSaysSo', async () => {
+test('aReplyToAnOlderMessageStillPlaysInTheOrderRepliesCame', async () => {
   const f = new Fake('Is the table booked? Over.', 'And the train? Over.', 'Anything else? Over.');
   f.quiet(1000);
   await sendTurn(f, 1);
   await sendTurn(f, 2);
-  // The answer to the first message comes after the second went: it no longer fits.
+  // The answer to the first message comes after the second went: it still plays, first.
   f.session.reply('r1', 'Yes, it\'s booked for eight.');
   f.session.reply('r2', 'The train leaves at nine.');
   await hear(f, 1);
-  assert.deepEqual(f.spoken, ['The train leaves at nine.']);
+  await hear(f, 2);
+  assert.deepEqual(f.spoken, ['Yes, it\'s booked for eight.', 'The train leaves at nine.']);
   const log = f.logText();
-  assert.ok(log.includes('chief message r1 dropped unplayed (27 characters): it answers an older message than your latest'), log);
-  assert.ok(reasons(f).includes('A reply wasn\'t played: you\'ve said more since. Your next message tells the chief'), reasons(f));
+  assert.ok(log.includes('chief message r1 (27 characters') && log.includes('; it answers an older message and plays when the floor is free'), log);
   await sendTurn(f, 3);
-  assert.equal(f.sent[2], 'Anything else?\n\n[not played: "Yes, it\'s booked for eight."]');
-  // Noted once.
+  assert.equal(f.sent[2], 'Anything else?', 'both were heard: no note');
   f.session.end();
   assert.equal(f.session.endNote(), '');
 });
 
-test('whenYouTalkThePlayingReplyPausesAndYourMessageDropsItAndEveryQueuedOne', async () => {
-  // Philipp's design, 2 November 2026: "no queuing, just always canceled"; at 22:46: dropped once
-  // your message goes, not by talking alone.
+test('whenYouTalkThePlayingReplyPausesYourMessageDropsItsRestAndTheQueuedOnesPlayAfter', async () => {
+  // 2 November 2026: a reply you talk over is dropped once your message goes, not by talking
+  // alone. 4 December 2026: the ones queued behind it never started, so they still play.
   const f = new Fake('Is the table booked? Over.', 'Wait, and the train? Over.');
   f.quiet(1000);
   await sendTurn(f, 1);
@@ -243,18 +244,14 @@ test('whenYouTalkThePlayingReplyPausesAndYourMessageDropsItAndEveryQueuedOne', a
   for (let i = 0; i < 20; i++) f.session.frame(frame(8000));
   f.quiet(1200);
   await until(() => f.sent.length === 2);
-  assert.ok(reasons(f).includes('3 replies weren\'t played: your new message went. It tells the chief'), reasons(f));
-  assert.equal(
-    f.sent[1],
-    'Wait, and the train?\n\n[heard up to: "One moment, I\'m checking"] [not played from there: "the booking for you now."]' +
-      '\n\n[not played: "It\'s booked for eight."]\n[not played: "The window table is free."]',
-  );
-  f.session.tick();
-  await sleep(150);
-  assert.equal(f.spoken.length, 1, 'nothing of before your turn plays afterwards');
+  assert.ok(reasons(f).includes('The reply you talked over was dropped: your new message tells the chief how far you heard'), reasons(f));
+  assert.equal(f.sent[1], 'Wait, and the train?\n\n[heard up to: "One moment, I\'m checking"] [not played from there: "the booking for you now."]');
+  await hear(f, 2);
+  await until(() => f.spoken.length === 3);
+  assert.deepEqual(f.spoken.slice(1), ['It\'s booked for eight.', 'The window table is free.']);
 });
 
-test('aReplyForAnOldTurnArrivingWhileYouTalkIsNeverPlayedOnlyTheNewTurnsReplyPlays', async () => {
+test('aReplyForAnOldTurnArrivingWhileYouTalkPlaysAfterYourMessageThenTheNewTurnsReply', async () => {
   const f = new Fake('Is the table booked? Over.', 'And the train? Over.');
   f.quiet(1000);
   await sendTurn(f, 1);
@@ -264,17 +261,14 @@ test('aReplyForAnOldTurnArrivingWhileYouTalkIsNeverPlayedOnlyTheNewTurnsReplyPla
   assert.equal(f.session.held(), 1, 'it waits while you talk');
   f.quiet(1200);
   await until(() => f.sent.length === 2);
-  assert.equal(f.sent[1], 'And the train?\n\n[not played: "Yes, it\'s booked for eight."]');
-  assert.ok(f.logText().includes('chief message r1 dropped unplayed (27 characters): your new message went'), f.logText());
-  // Late, after your turn ended: still the old turn's, never played.
+  assert.equal(f.sent[1], 'And the train?');
+  await hear(f, 1);
+  // Late, after your turn ended: still played, in the order it came.
   f.session.reply('r1', 'The window table, as you asked.');
-  f.session.tick();
-  await sleep(150);
-  assert.equal(f.spoken.length, 0);
-  // The new turn's reply plays.
+  await hear(f, 2);
   f.session.reply('r2', 'The train leaves at nine.');
-  await until(() => f.spoken.length === 1);
-  assert.deepEqual(f.spoken, ['The train leaves at nine.']);
+  await until(() => f.spoken.length === 3);
+  assert.deepEqual(f.spoken, ['Yes, it\'s booked for eight.', 'The window table, as you asked.', 'The train leaves at nine.']);
 });
 
 test('aCallEndingWithDroppedRepliesNotYetNotedSaysSoAtItsEnd', async () => {
@@ -289,7 +283,7 @@ test('aCallEndingWithDroppedRepliesNotYetNotedSaysSoAtItsEnd', async () => {
   assert.equal(f.spoken.length, 0);
 });
 
-test('aReplyArrivingWhileYourNewMessageIsOnItsWayIsDroppedButOneForItPlaysOnceItsDelivered', async () => {
+test('repliesArrivingWhileYourNewMessageIsOnItsWayPlayOnceItsDelivered', async () => {
   const f = new Fake('Is the table booked? Over.', 'And the train? Over.');
   f.quiet(1000);
   await sendTurn(f, 1);
@@ -299,14 +293,14 @@ test('aReplyArrivingWhileYourNewMessageIsOnItsWayIsDroppedButOneForItPlaysOnceIt
   f.session.reply('r1', 'Yes, it\'s booked for eight.'); // Tagged: an answer to the first message.
   // An update without a request, while your message is on its way: it answers that one.
   f.session.reply(f.session.lastRequest(), 'Let me check the trains.', 0, true);
-  assert.equal(f.session.held(), 1);
+  assert.equal(f.session.held(), 2);
   await sleep(100);
   assert.equal(f.spoken.length, 0);
   f.slowBb.countDown();
   await until(() => f.sent.length === 2);
-  await until(() => f.spoken.length === 1);
-  assert.deepEqual(f.spoken, ['Let me check the trains.']);
-  assert.ok(f.logText().includes('chief message r1 dropped unplayed (27 characters): it answers an older message than your latest'));
+  await hear(f, 1);
+  await until(() => f.spoken.length === 2);
+  assert.deepEqual(f.spoken, ['Yes, it\'s booked for eight.', 'Let me check the trains.']);
 });
 
 test('aReplyToTheMessageOnItsWayIsOursAndPlaysOnceItsDelivered', async () => {
@@ -341,10 +335,9 @@ test('notesOfAMessageTheChiefMissedGoAgainButNotWhenOnlyTheTalkerMissedIt', asyn
   f.quiet(1000);
   await sendTurn(f, 1);
   await sendTurn(f, 2);
-  f.session.reply('r1', 'Yes, it\'s booked for eight.');
+  const note = await talkOver(f, 'r1', 'Yes, it is booked for eight tonight.', 'Yes, it is');
   f.missedBy = 'chief';
   await sendTurn(f, 3);
-  const note = '[not played: "Yes, it\'s booked for eight."]';
   assert.ok(f.sent[2].endsWith(note), f.sent[2]);
   // The chief didn't get it: the note goes with the next message.
   f.missedBy = 'talker';
@@ -487,17 +480,28 @@ test('aNoteGoesWithOneMessageOnlyWhenTheNextGoesBeforeItsDelivered', async () =>
   f.quiet(1000);
   await sendTurn(f, 1);
   await sendTurn(f, 2);
-  f.session.reply('r1', 'Yes, it\'s booked for eight.');
+  const note = await talkOver(f, 'r1', 'Yes, it is booked for eight tonight.', 'Yes, it is');
   f.slowBb = latch();
   await f.talk(); // A: carries the note, on its way.
   await until(() => f.session.phase() === Phase.SENDING);
+  f.now.addAndGet(HandsFreeSession.TAIL_MS + 1);
   await f.talk(); // B: handed over before A is delivered.
   await sleep(300);
   f.slowBb.countDown();
   await until(() => f.sent.length === 4);
-  assert.equal(f.sent[2], 'Anything else?\n\n[not played: "Yes, it\'s booked for eight."]');
+  assert.equal(f.sent[2], 'Anything else?\n\n' + note);
   assert.equal(f.sent[3], 'Thanks.');
 });
+
+/** Plays a reply and talks over it once `heard` has been read out; returns the note the next message carries about how far you heard. */
+async function talkOver(f, request, text, heard) {
+  f.session.reply(request, text);
+  await until(() => f.spoken.includes(text));
+  f.heardChars = heard.length;
+  for (let i = 0; i < 40 && f.session.state() === State.READING; i++) f.session.frame(frame(8000));
+  assert.equal(f.session.state(), State.LISTENING, 'talked over');
+  return HandsFreeSession.heardUpTo(text, heard.length);
+}
 
 test('withLiveTranscriptionEachStretchOfSpeechHoldsTheTurnAfreshForItsFirstWords', async () => {
   const f = new Fake();
