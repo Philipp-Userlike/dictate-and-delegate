@@ -12,14 +12,14 @@
 //  - A chief message arriving on an open floor is read aloud; your words over it stop it
 //    (BARGE_WORDS in the live text; without live transcription BARGE_MS of your speech), and the
 //    microphone is off a moment after it.
-//  - A reply waits while it's your turn, and plays once the floor is free, in the order replies
-//    came, also one answering a message before your newest (Philipp, 4 December 2026: replies
-//    that arrived while he talked were dropped when his message went, and he never heard them).
-//    A reply you talk over pauses: if your turn comes to nothing (noise, no words, or Jev says
-//    you're not done and you stay quiet) it plays on from the sentence it stopped in; once your
-//    message goes it's dropped (you talked over it on purpose), and that message tells the chief
-//    how far you heard, so it says again what still matters (2 November 2026: noise only pauses
-//    a reply, it's dropped once your message goes). The call's end tells it what never played.
+//  - No queue: once your next message goes, every reply not played yet is dropped, also one
+//    arriving later for a message before it. Until then a reply waits while it's your turn, and a
+//    reply you talk over pauses: if your turn comes to nothing (noise, no words, or Jev says
+//    you're not done and you stay quiet) it plays, from the sentence it stopped in. Only replies
+//    to your newest message play. Your next message (or the call's end) tells the chief how far
+//    you heard and what didn't play, so it says again what still matters (Philipp's design,
+//    2 November 2026: "no queuing, just always canceled"; at 22:46 the same day: noise only
+//    pauses a reply, it's dropped once your message goes).
 //  - Every decision it makes is a reason on screen (reasons()), in plain words, and in the log;
 //    a few moments get a quiet sound (Cue).
 //
@@ -978,7 +978,7 @@ class HandsFreeSession {
       r = new Held(was.request, rest, this.clock());
       r.answers = was.answers;
       r.note = note;
-      if (this._state !== State.ENDED) {
+      if (this._state !== State.ENDED && !this.outdated(r)) {
         this._held.unshift(r);
         waits = true;
       } else this._unheard.push(new Note(note));
@@ -1392,7 +1392,23 @@ class HandsFreeSession {
     const since = w == null ? -1 : this.clock() - w[1];
     const n = this.requestNumber.get(request);
     h.answers = n == null ? 0 : n;
-    this._held.push(h);
+    const old = this.outdated(h);
+    if (old) this.outdatedNotes.push(new Note(text));
+    else this._held.push(h);
+    if (old) {
+      this.log(
+        'chief message ' +
+          request +
+          ' dropped unplayed (' +
+          text.length +
+          ' characters): ' +
+          'it answers an older message than your latest' +
+          '; your next message says it didn\'t play',
+      );
+      this.reason('A reply wasn\'t played: you\'ve said more since. Your next message tells the chief');
+      this.changed();
+      return;
+    }
     // ntfy's time is in whole seconds (and the server's clock): about how long delivery took.
     const ntfy = published <= 0 ? -1 : Math.max(0, Date.now() - published);
     this.log(
@@ -1404,8 +1420,7 @@ class HandsFreeSession {
         ' characters' +
         (since < 0 ? '' : ', ' + since + ' ms after your message went') +
         (ntfy < 0 ? '' : ', ntfy delivered it ~' + Math.trunc(ntfy / 1000) + ' s after it was posted') +
-        ')' +
-        (this.outdated(h) ? '; it answers an older message and plays when the floor is free' : ''),
+        ')',
     );
     this.prepare(h);
     this.readNext(); // Says why it waits, if it does.
@@ -1415,8 +1430,8 @@ class HandsFreeSession {
   /**
    * Is this reply for a turn before your newest: it answers an older message than the latest
    * handed over (also one still on its way; a reply without a request of ours counts as older
-   * once a message went)? It still plays, in the order replies came; the rest of one you talked over is dropped
-   * once your message goes.
+   * once a message went)? Such a reply is never played. One answering the message on its way
+   * waits until it's delivered, then plays; one arriving while you talk waits for your turn.
    */
   outdated(h) {
     return h.answers < this.handedOff;
@@ -2737,13 +2752,13 @@ class HandsFreeSession {
     const request = typeof this.sender.newRequest === 'function' ? this.sender.newRequest() : requestId();
     this.requests.push(request);
     this.requestNumber.set(request, number);
-    // The rest of a reply you talked over: dropped now, and this message says how far you heard.
-    // A reply that never started waits on: it plays once the floor is free.
+    // Replies still waiting answer an earlier message: dropped now, and this message says so.
     this._held = this._held.filter((w) => {
-      if (w.answers >= number || w.note == null) return true;
+      if (w.answers >= number) return true;
       w.dropped = true;
       this.letGoList.push(w);
-      this._unheard.push(new Note(w.note));
+      if (w.note != null) this._unheard.push(new Note(w.note));
+      else this.outdatedNotes.push(new Note(w.text));
       return false;
     });
     let notes = '';
@@ -2769,10 +2784,10 @@ class HandsFreeSession {
     if (dropped.length === 0) return;
     for (const w of dropped) {
       this.speakerDrop(w.prepared); // Let go when it comes, if it's still fetched.
-      this.log('chief message ' + w.request + ' dropped (' + w.text.length + ' characters): you talked over it and your new message went; it says how far you heard');
+      this.log('chief message ' + w.request + ' dropped unplayed (' + w.text.length + ' characters): your new message went; it says it didn\'t play');
     }
-    if (dropped.length === 1) this.reason('The reply you talked over was dropped: your new message tells the chief how far you heard');
-    else this.reason('%1$d replies you talked over were dropped: your new message tells the chief how far you heard', dropped.length);
+    if (dropped.length === 1) this.reason('A reply wasn\'t played: your new message went. It tells the chief');
+    else this.reason('%1$d replies weren\'t played: your new message went. It tells the chief', dropped.length);
     this.changed();
   }
 
@@ -2811,13 +2826,14 @@ class HandsFreeSession {
       this.onTheWay.delete(number);
       this.latestSent = Math.max(this.latestSent, number);
       this.activeAt = done;
-      // The rest of a reply you talked over, for an earlier message: dropped; your next message,
-      // or the call's end, says how far you heard. Replies that never started still play.
+      // Replies waiting that are for an earlier turn (answering an older message, or you're
+      // talking again): never played; your next message, or the call's end, says so.
       this._held = this._held.filter((w) => {
-          if (!this.outdated(w) || w.note == null) return true;
+          if (!this.outdated(w)) return true;
           w.dropped = true;
           old.push(w);
-          this._unheard.push(new Note(w.note));
+          if (w.note != null) this._unheard.push(new Note(w.note));
+          else this.outdatedNotes.push(new Note(w.text));
           return false;
         });
       for (const w of old) {
@@ -2825,15 +2841,15 @@ class HandsFreeSession {
         this.log(
           'chief message ' +
             w.request +
-            ' dropped (' +
+            ' dropped unplayed (' +
             w.text.length +
-            ' characters): you talked over it and your newer message ' +
+            ' characters): it was waiting when your newer message ' +
             request +
-            ' went; your next message says how far you heard',
+            ' went; your next message says it didn\'t play',
         );
       }
-      if (old.length === 1) this.reason('The reply you talked over was dropped: your next message tells the chief how far you heard');
-      else if (old.length > 1) this.reason('%1$d replies you talked over were dropped: your next message tells the chief how far you heard', old.length);
+      if (old.length === 1) this.reason('A reply wasn\'t played: you\'ve said more since. Your next message tells the chief');
+      else if (old.length > 1) this.reason('%1$d replies weren\'t played: you\'ve said more since. Your next message tells the chief', old.length);
       this._sent++;
       this.sentAt = done;
       this.deliveredAt = done;
