@@ -387,6 +387,11 @@ function classify(ex) {
   return 'app error (' + ((ex && ex.name) || (ex && ex.constructor && ex.constructor.name) || typeof ex) + ')';
 }
 
+/** The request never got to its server: no DNS, no connection, no route. */
+function unreached(ex) {
+  return ['DNS failure', 'connect timeout', 'connection refused', 'network unreachable', 'no route to host'].includes(classify(ex));
+}
+
 function kind(e) {
   const code = String(e.code || '');
   const m = String(e.message || '').toLowerCase();
@@ -512,6 +517,7 @@ module.exports = {
   target,
   requestIn,
   classify,
+  unreached,
   append,
   bounded,
   read,

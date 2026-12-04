@@ -1048,6 +1048,7 @@ async function pageHome(root) {
   const rec = h('div', { class: 'gap-16' });
   recordControls(rec, 'Start dictating');
   root.append(rec);
+  add(root, h('div', { class: 'gap-12' }, btn('📝 Live transcript of the mic and the Mac', 'outline', () => act(() => api('openTranscript')), { block: true })));
   if (S.bb.ready && S.handsFreeAvailable) {
     const snap = await api('call').catch(() => null);
     add(root, h('div', { class: 'gap-12' }, btn(snap && snap.active ? '🎧 Hands-free is on' : '🎧 Hands-free with your chief', 'outline', () => go('handsfree'), { block: true })));

@@ -142,6 +142,30 @@ function endings(text, wordList) {
   return n;
 }
 
+/**
+ * How the speech models wrote "over" when it was said to send (Philipp's calls, November and
+ * December 2026: "…I would say, or.", "…dead, Ova?"). A word at the very end that is one of these
+ * is a send-word candidate: Jev decides whether it was meant to send.
+ */
+const HEARD_AS = { over: ['or', 'ova', 'ober', 'offer'] };
+
+/** The send words and how each may come out of the speech model. */
+function sendCandidates(words) {
+  const out = [];
+  for (const w of words) {
+    out.push(w);
+    for (const h of HEARD_AS[normalize(w)] || []) out.push(h);
+  }
+  return out;
+}
+
+/** Nothing but send words ("Over, over, over"): never a message of its own. */
+function onlySendWords(text, words) {
+  const all = new Set(sendCandidates(words).map(normalize));
+  const n = normalize(text);
+  return n === '' || n.split(' ').every((w) => all.has(w));
+}
+
 /** The text without its last n words, and without the punctuation left before them. */
 function cut(text, n) {
   let t = text.replace(/[^\p{L}\p{N}]+$/u, '');
@@ -502,6 +526,9 @@ module.exports = {
   normalize,
   endsWith,
   endings,
+  sendCandidates,
+  onlySendWords,
+  HEARD_AS,
   GATE,
   TAKE_MS,
   DEFAULT_GATE,

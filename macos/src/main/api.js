@@ -1602,6 +1602,10 @@ function createMethods(ctx, shell = {}, push = () => {}) {
       await call('suspendHotkeys', on === true);
       return true;
     },
+    /** The live transcript's window: the microphone and what the Mac plays, written down live. */
+    openTranscript() {
+      return shell.openTranscript();
+    },
     /** 📎 Add: paste what you copied, or attach a file, for the next dictation. */
     async attach() {
       if (typeof shell.attach !== 'function') throw new Error(tr('Not available yet.'));

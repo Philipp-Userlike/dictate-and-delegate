@@ -298,8 +298,8 @@ test('aSendPhraseThatDoesntActAlwaysSaysWhyInTheLog', async () => {
   // A reply playing.
   f.session.reply('r0', 'Here\'s what I found.');
   await until(() => f.spoken.length === 1);
-  live.say('thanks over');
-  assert.ok(f.logText().includes('not acted on: a reply is playing ("thanks over")'));
+  live.say('over'); // One word doesn't stop a reply.
+  assert.ok(f.logText().includes('not acted on: a reply is playing ("over")'));
   f.done();
   // Live transcription failed: written down from audio, and the log says so.
   live.fail('connection lost');
@@ -357,25 +357,100 @@ test('withLiveTranscriptionYourTurnIsYourUnsentWordsNotLoudness', async () => {
   assert.ok(f.logText().includes('turn: yours (unsent words)'));
 });
 
-test('aReplyIsSilenceToLiveTranscriptionUntilYouTalkOverIt', async () => {
+test('overAReplyLiveTranscriptionHearsYouAndOnlyYourWordsStopIt', async () => {
+  // Philipp's call, 27 November 2026: a running tap stopped a reply, and the next never played.
   const f = new Fake();
   const live = new FakeLive(f);
   f.quiet(1000);
   f.session.reply('r1', LONG_REPLY);
   await until(() => f.spoken.length === 1);
   const before = live.loud;
-  for (let i = 0; i < 100; i++) f.session.frame(frame(i % 7 === 0 ? 700 : 300)); // Its leftover echo.
-  assert.equal(live.loud, before, 'its echo isn\'t sent');
-  // You, over it, with little gaps: it takes a while to count as you; all of it goes to live
-  // transcription once it does, from the start (not only the last half second).
-  let loud = 0;
-  for (let i = 0; i < 80 && f.session.state() === State.READING; i++) {
-    const voiced = i % 4 < 2;
-    if (voiced) loud++;
-    f.session.frame(frame(voiced ? 8000 : 50));
-  }
+  clatter(f.session, 8000, 100); // 2 s of loud sound without words.
+  assert.ok(live.loud - before >= 100, 'live transcription hears it');
+  assert.equal(f.session.state(), State.READING, 'a sound doesn\'t stop it');
+  live.say('Mm.'); // One word could be its echo.
+  assert.equal(f.session.state(), State.READING, 'one word doesn\'t stop it');
+  live.say('Mm. Wait, stop');
   assert.equal(f.session.state(), State.LISTENING);
-  assert.ok(live.loud - before >= loud, loud + ' loud frames, ' + (live.loud - before) + ' sent');
+  assert.ok(f.stopped);
+  assert.ok(f.logText().includes('barge-in: live words "Mm. Wait, stop" → paused'), f.logText());
+  assert.equal(f.session.floor(), Floor.YOU, 'your words hold the floor');
+});
+
+test('soundWithoutWordsIsNoiseNotWrittenDownAndTheTurnStaysLive', async () => {
+  // A running tap: seconds of sound, not a word in the live text.
+  const f = new Fake();
+  const live = new FakeLive(f);
+  f.quiet(1000);
+  for (let i = 0; i < 4; i++) f.speak(); // 4.8 s.
+  f.quiet(1200);
+  await until(() => f.logText().includes('your turn ended without a message (noise without words)'), f.logText());
+  assert.ok(f.logText().includes(' s of sound without words: noise, not your speech'));
+  assert.equal(f.transcriptions, 0, 'not written down');
+  assert.ok(f.session.streaming(), 'the next turn is live: "over" acts at once');
+  assert.equal(f.sent.length, 0);
+  assert.equal(live.taken.length, 0);
+});
+
+test('aTryOfWritingDownGivenUpIsAbortedAndLongerAudioGetsMoreTime', async () => {
+  // Philipp's call, 27 November 2026: tries given up kept uploading, about ten at once.
+  const f = new Fake();
+  const signals = [];
+  f.session.transcriber = (wav, signal) => {
+    signals.push(signal);
+    return new Promise(() => {});
+  };
+  const was = HandsFreeSession.writeTimeoutMs;
+  HandsFreeSession.writeTimeoutMs = 50;
+  const start = Date.now();
+  try {
+    // 2 s of audio: a try gets 50 ms plus 100 ms per second of audio = 250 ms.
+    await assert.rejects(f.session.writeDown(Buffer.alloc(2 * HandsFree.BYTES_PER_SECOND), 'pause'), /took over/);
+  } finally {
+    HandsFreeSession.writeTimeoutMs = was;
+  }
+  assert.ok(Date.now() - start >= 480, 'two tries of 250 ms');
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every((s) => s.aborted), 'each try given up was aborted');
+});
+
+test('withoutInternetItSaysSoKeepsWhatYouSayAndSendsItOnceItsBack', async () => {
+  // Philipp's call, 1 December 2026: offline, all he got was "No live text".
+  const f = new Fake('Book the table for four tonight. Over.');
+  new FakeLive(f);
+  const said = [];
+  f.session.say = (t) => said.push(t);
+  f.quiet(1000);
+  f.session.connection(false);
+  assert.deepEqual(said, ['No internet connection.']);
+  assert.equal(f.session.troubleShort(), 'No internet connection');
+  assert.ok(reasons(f).includes('No internet connection'), reasons(f));
+  f.now.addAndGet(HandsFreeSession.NOTICE_MS);
+  for (let i = 0; i < 4; i++) f.speak(); // 4.8 s without live words: there's no connection.
+  f.quiet(1200);
+  await until(() => f.logText().includes('kept, not written down: no internet connection'), f.logText());
+  assert.equal(f.transcriptions, 0, 'not tried offline');
+  assert.ok(!f.logText().includes('noise'), 'not taken as noise');
+  f.session.connection(true);
+  assert.deepEqual(said, ['No internet connection.', 'Connection is back.']);
+  await until(() => f.sent.length === 1, f.logText());
+  assert.equal(f.sent[0], 'Book the table for four tonight.');
+  assert.equal(f.session.troubleShort(), '');
+});
+
+test('sendPressedWithoutInternetGoesOnceItsBack', async () => {
+  const f = new Fake('Book the table.');
+  new FakeLive(f);
+  f.quiet(1000);
+  f.session.connection(false);
+  f.now.addAndGet(HandsFreeSession.NOTICE_MS);
+  f.speak();
+  f.session.sendNow();
+  await until(() => f.logText().includes('check (button)') && f.logText().includes('kept, not written down'), f.logText());
+  assert.equal(f.sent.length, 0);
+  f.session.connection(true);
+  await until(() => f.sent.length === 1, f.logText());
+  assert.equal(f.sent[0], 'Book the table.');
 });
 
 // ------------------------------------------------------------------ the send word, checked by Jev
@@ -399,7 +474,7 @@ test('overThatsAWordOfTheSentenceIsHeldBackByJevAndTheTurnGoesOn', async () => {
   assert.equal(f.sent.length, 0);
   assert.equal(f.session.floor(), Floor.YOU);
   assert.equal(live.text(), sentence, 'the live text wasn\'t taken: it goes on');
-  assert.ok(f.logText().includes('send phrase: Jev is sure you\'re mid-sentence (done 0.20): not sent, the turn goes on'));
+  assert.ok(f.logText().includes('send phrase: Jev says you\'re not done (done 0.20): not sent, the turn goes on'));
   // The live text repeats it (its final): not asked again.
   live.say(sentence);
   await sleep(100);
@@ -573,13 +648,13 @@ async function phraseSends(text, v, asked) {
   return f.sent.length === 0 ? '' : f.sent[0];
 }
 
-test('overSendsUnlessJevIsSureYoureMidSentence', async () => {
+test('overSendsWhenJevIsSureEnoughItWasMeantToSend', async () => {
   const asked = [];
-  // 08:52:31: "over (done 0.68)" held it back.
+  // 08:52:31: "over (done 0.68)": sent (PHRASE_SEND_AT 0.6).
   assert.equal(await phraseSends(OPTIONS + ' Over.', verdict('over', 0.68, 0), asked), OPTIONS);
-  // 09:11:38 and 09:11:44: "unfinished (done 0.48)", "unfinished (done 0.37)".
-  assert.equal(await phraseSends('From, uh, since yesterday over.', verdict('unfinished', 0.48, 0), asked), 'From, uh, since yesterday');
-  assert.equal(await phraseSends('From, uh, since yesterday over. Well, over.', verdict('unfinished', 0.37, 0), asked), 'From, uh, since yesterday over. Well');
+  // Under 0.6 it waits: Jev, told about the word and its pauses, decides (3 December 2026).
+  assert.equal(await phraseSends('From, uh, since yesterday over.', verdict('unfinished', 0.48, 0), asked), '');
+  assert.equal(await phraseSends('From, uh, since yesterday over. Well, over.', verdict('unfinished', 0.37, 0), asked), '');
   assert.equal(asked.length, 3);
   // 08:51:59: "…switch between them. End the over." was mid-sentence (he went on "End the robot.
   // Overlay."), Jev "unfinished (done 0.26)": held back, as it was.
@@ -633,9 +708,9 @@ test('atAPauseATurnEndingWithOverNeedsLessFromJevOneWithoutItIsAsBefore', async 
   await until(() => f.sent.length === 1);
   assert.equal(f.sent[0], OPTIONS + ' Over. Over.');
   assert.deepEqual(asked, []);
-  // Once: Jev's 0.59 is enough.
+  // Once: Jev's 0.65 is enough (PHRASE_SEND_AT 0.6).
   const g = new Fake(OPTIONS + ' Over.');
-  g.session.judge = async () => verdict('over', 0.59, 0);
+  g.session.judge = async () => verdict('over', 0.65, 0);
   await g.talk();
   await until(() => g.sent.length === 1);
   assert.equal(g.sent[0], OPTIONS);
@@ -653,6 +728,47 @@ test('atAPauseATurnEndingWithOverNeedsLessFromJevOneWithoutItIsAsBefore', async 
   assert.equal(p.sent.length, 0);
 });
 
+
+test('overHeardAsOrAtTheEndAsksJevWithWhatsKnownAboutItAndGoesWhenItSaysSo', async () => {
+  // 27 November 2026: "…the PR is ready, I would say, or." was "over" (Jev then got no hint).
+  const f = new Fake();
+  const live = new FakeLive(f);
+  live.gap = 640; // From AssemblyAI's word times: a pause before the last word.
+  const asked = [];
+  f.session.judge = async (said, context) => {
+    asked.push([said, context]);
+    return verdict('over', 0.8, 0);
+  };
+  f.quiet(1000);
+  f.speak();
+  live.say('Then the PR is ready, I would say, or.');
+  f.quiet(400);
+  await until(() => f.sent.length === 1, f.logText());
+  assert.equal(f.sent[0], 'Then the PR is ready, I would say');
+  assert.equal(asked[0][1].candidate, 'or');
+  assert.equal(asked[0][1].pauseBeforeMs, 640);
+  assert.ok(f.logText().includes('asking Jev about "or" at the end (640 ms silence before it)'), f.logText());
+  // An "or" Jev doesn't take for the send word: not sent.
+  assert.equal(await phraseSends('We could do it today or', verdict('unfinished', 0.1, 0), []), '');
+});
+
+test('nothingButSendWordsIsNeverAMessage', async () => {
+  // 3 December 2026, 19:22:41: "Over, over, over, over." went to the chief on its own.
+  const e = new Fake();
+  const live = new FakeLive(e);
+  e.session.judge = async () => verdict('over', 1, 0);
+  e.quiet(1000);
+  e.speak();
+  live.say('Over, over, over.');
+  e.quiet(400);
+  await until(() => reasons(e).includes('Only the send word was heard: nothing to send'), reasons(e));
+  assert.equal(e.sent.length, 0);
+  const f = new Fake('Over, or, over.');
+  f.session.judge = async () => verdict('over', 1, 0);
+  await f.talk();
+  await until(() => reasons(f).includes('Only the send word was heard: nothing to send'), reasons(f));
+  assert.equal(f.sent.length, 0);
+});
 
 // ------------------------------------------------------------------ words before and after a send word
 
