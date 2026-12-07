@@ -311,6 +311,19 @@ class StreamingSpeech {
     return null;
   }
 
+  /**
+   * The connection is stuck (audio piling up unsent on a slow network): closed, and opened again
+   * when you speak. This turn's text can't be had; the call writes it down from its audio.
+   * (Philipp's call, 7 December 2026: one stall ended live transcription for the whole call.)
+   */
+  stuck(why) {
+    const ws = this.socket;
+    this.socket = null;
+    if (ws) ws.close();
+    this.closedAt(this.clock());
+    this.events(`streaming transcription: ${why}; it opens again when you speak`);
+  }
+
   /** It can't be used for this call any more: why, once. */
   fail(why) {
     if (this.failed) return;
@@ -469,8 +482,9 @@ class StreamingSpeech {
       // Java's send blocks on a full socket, so a stuck connection times out the force below;
       // Node's never blocks, so a backlog of unsent audio is the sign here.
       if (ws.buffered && ws.buffered() > STUCK_BYTES) {
-        this.fail(`couldn't ask for the final text: ${Math.round(ws.buffered() / BYTES_PER_SECOND)} s of audio still waiting to go out`);
-        throw new Error(this._failure);
+        const why = `couldn't ask for the final text: ${Math.round(ws.buffered() / BYTES_PER_SECOND)} s of audio still waiting to go out`;
+        this.stuck(why);
+        throw new Error(why);
       }
       try {
         await withTimeout(
@@ -478,9 +492,11 @@ class StreamingSpeech {
           waitMs,
         );
       } catch (ex) {
-        // Couldn't even ask (the connection is stuck): not used again this call.
+        // Couldn't even ask (the connection is stuck): closed, and opened again when you speak.
         if (!(ex instanceof TimeoutError)) throw ex;
-        this.fail(`couldn't ask for the final text in ${waitMs} ms`);
+        const why = `couldn't ask for the final text in ${waitMs} ms`;
+        this.stuck(why);
+        throw new Error(why);
       }
       const until = this.clock() + waitMs;
       while (this.finalsSeen === asked && !this.failed) {

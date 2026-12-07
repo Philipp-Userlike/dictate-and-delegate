@@ -483,7 +483,8 @@ test('closedWhileItConnectsTheNewConnectionIsClosedAtOnce', async () => {
   }
 });
 
-test('askingForTheFinalTextThatHangsFailsInsteadOfFiringLater', async () => {
+test('askingForTheFinalTextThatHangsFailsThatTurnAndTheConnectionOpensAgainLater', async () => {
+  // Philipp's call, 7 December 2026: one stall ended live transcription for the whole call.
   const srv = await server(0, true);
   try {
     await pointed(srv.url(), async () => {
@@ -499,7 +500,7 @@ test('askingForTheFinalTextThatHangsFailsInsteadOfFiringLater', async () => {
       const start = Date.now();
       await assert.rejects(s.take(300), (ex) => ex.message.includes("couldn't ask for the final text"));
       assert.ok(Date.now() - start < 2000);
-      assert.equal(s.working(), false);
+      assert.equal(s.working(), true, 'only this turn failed: it opens again when you speak');
       assert.equal(await Promise.race([srv.ended, sleep(2000).then(() => false)]), true, "the stuck connection is closed (it's billed while open)");
       s.close();
     });

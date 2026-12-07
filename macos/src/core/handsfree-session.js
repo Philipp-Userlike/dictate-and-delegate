@@ -2508,8 +2508,17 @@ class HandsFreeSession {
     }
   }
 
-  /** Live transcription stopped working: said once, and from now on your words are written down. */
+  /**
+   * Live transcription couldn't give this turn's text. Still working (a stalled connection it
+   * opens again): only this turn is written down from its audio. Else it stopped working: said
+   * once, and from now on your words are written down.
+   */
   liveFailed(why) {
+    const l = this.live;
+    if (l != null && l.working()) {
+      this.log('live transcription couldn\'t give this turn\'s text (' + why + '): it\'s written down from its audio');
+      return;
+    }
     if (this.liveFailedSaid) return;
     this.liveFailedSaid = true;
     this.log('live transcription failed (' + why + '): your words are written down from their audio from now on');
