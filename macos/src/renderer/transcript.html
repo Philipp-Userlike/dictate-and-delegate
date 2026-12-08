@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; frame-src file:; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="transcript.css">
 <title>Live transcript</title></head>
@@ -25,11 +25,31 @@
       </div>
     </header>
     <div id="error" class="error" hidden></div>
-    <section id="scroller">
-      <div id="title" class="title"></div>
-      <div id="turns"></div>
-      <div id="empty" class="empty"></div>
-    </section>
+    <div id="meetingbar" class="meetingbar">
+      <div id="linkrow" class="row">
+        <input id="thread" placeholder="Meeting agent: paste a bb thread ID or link" aria-label="bb thread for the meeting agent">
+        <button id="link">Link</button>
+      </div>
+      <div id="linked" class="row" hidden>
+        <span id="agent" class="agent"></span>
+        <span id="sent" class="sent"></span>
+        <button id="sendnow" class="primary" title="Send what was said to the agent now, instead of at the next update">Send now</button>
+        <button id="unlink" class="quiet">Unlink</button>
+      </div>
+    </div>
+    <div id="split">
+      <section id="scroller">
+        <div id="title" class="title"></div>
+        <div id="turns"></div>
+        <div id="empty" class="empty"></div>
+      </section>
+      <section id="pane" hidden>
+        <div class="panehead"><span>Meeting page</span><button id="full" title="Show the meeting page full screen">⛶ Full screen</button></div>
+        <iframe id="page" sandbox="allow-scripts" title="The meeting agent's page"></iframe>
+        <div id="nopage" class="empty">The agent's page appears here once it has written one, a few minutes into the meeting.</div>
+      </section>
+    </div>
+    <button id="exitfull" class="exitfull" hidden>Exit full screen</button>
     <button id="latest" class="latest" hidden>↓ Latest</button>
     <footer id="footer"></footer>
   </main>
