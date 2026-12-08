@@ -1,7 +1,7 @@
 'use strict';
 // Meeting mode: a live transcript linked to a bb thread. Its agent gets what was said every few
-// minutes (or at once, when the user presses Send now), and keeps one HTML page that shows the
-// meeting in its thread storage (meeting.html), which the transcript window shows beside the words.
+// minutes (or at once, when the user presses Send now), and keeps one HTML page of the meeting,
+// meeting.html in its thread storage, which the transcript window shows beside the transcript.
 //
 // The link lives in the transcript itself (t.meeting), so it survives Pause, Resume and a restart:
 // { threadId, title, sent: turns sent so far, sentAt: when they went, briefed: the agent got the
@@ -22,7 +22,7 @@ function briefing(name) {
   return [
     '[meeting started] Dictate & Delegate records a meeting on ' + who + "'s Mac and writes it down live. You get the transcript as it goes: what's new every three minutes, and at once when " + who + ' presses Send now. Those messages say "[sent now]": ' + who + ' wants you to act on what was just said, often in the last lines.',
     '',
-    'The speakers are told apart by voice ("Speaker A", "Speaker B"), so names are guesses, and words may be misheard.',
+    'The speakers are told apart by voice only ("Speaker A", "Speaker B"). Who they are is for you to infer from what they say, and words may be misheard.',
     '',
     'Keep one HTML page that shows the meeting, and rewrite it after each transcript message: `$BB_THREAD_STORAGE/' + PAGE + '`. ' + who + ' sees it next to the transcript, also full screen, and it reloads when the file changes. Show what helps follow and steer the meeting: the topics so far, decisions, action items with owners, open questions, and what you found out or prepared. Visualise where it helps (a timeline, a diagram, a table). One self-contained file: inline CSS and JS, no outside resources. It must read well in light and dark mode.',
     '',
@@ -99,7 +99,7 @@ class MeetingFeed {
     this.onChange();
   }
 
-  /** Every few minutes, what's new goes. */
+  /** Whether what's new should go now: there is something new, and the last send was at least everyMs ago. */
   due(t) {
     const m = t.meeting;
     return !!m && !this.sending && t.turns.length > m.sent && this.clock() - m.sentAt >= this.everyMs;

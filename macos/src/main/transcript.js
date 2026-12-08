@@ -16,7 +16,7 @@ const { MeetingFeed } = require('../core/meeting');
 
 const PAGE = path.join(__dirname, '..', 'renderer', 'transcript.html');
 
-/** How often the timer looks whether the agent is due its update, and at the agent's page. */
+/** How often the timer checks whether the agent is due an update and whether its page changed. */
 const TICK_MS = 15_000;
 
 function createTranscripts({ ctx, audio, preload }) {
