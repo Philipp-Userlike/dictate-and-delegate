@@ -20,7 +20,7 @@ Start with the Dictate & Delegate tile in Quick Settings, by holding the volume 
 
 **Volume key:** Settings → **Start** picks off, volume down or volume up, and how long to hold (0.5 s by default). A short press still changes the volume. It works while the screen is on and unlocked, not during calls. With a [second assistant](#two-assistants), the key you picked starts a dictation for the first, and once the second has a chief, holding the other volume key starts one for the second (switch: Settings → **Start** → **Hold volume up for Work**, or down if your key is up; on by default). That only puts the assistant's buttons first on the panel; nothing is sent by itself.
 
-Dictate & Delegate needs no language setting: the speech model recognises the language, also when you switch languages in one note. Settings → **Models & providers** → **Transcription** (or **Speech model** on Home) picks the model (all of them take your words as spelling hints); the default is MAI-Transcribe 2.
+Dictate & Delegate needs no language setting: the speech model recognises the language, also when you switch languages in one note. Settings → **Models & providers** → **Transcription** (or **Speech model** on Home) picks the model (all of them take your words as spelling hints); the default is MAI-Transcribe 2.5.
 
 ## The floating panel
 
