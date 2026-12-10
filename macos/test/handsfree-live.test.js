@@ -617,9 +617,38 @@ test('onTheSendWordJevOnlyHasToNotBeSureYoureMidSentence', async () => {
   f.speak();
   live.say('Book the table. Over.');
   f.quiet(400);
+  await until(() => f.logText().includes('send phrase: Jev isn\'t sure you\'re done (done 0.60): sent only after 1500 ms of quiet'), f.logText());
+  await sleep(100);
+  assert.equal(f.sent.length, 0); // Not sure: a longer quiet decides.
+  f.quiet(1200);
   await until(() => f.sent.length === 1);
   assert.equal(f.sent[0], 'Book the table.');
-  assert.ok(f.logText().includes('send phrase: Jev isn\'t sure you\'re done (done 0.60), but you said the send word: sent'), f.logText());
+});
+
+test('anUnsureSendWordYouTalkOnAfterIsntSent', async () => {
+  // Philipp's call, 10 December 2026, 14:34:27: "…give an instruction to hand over" got "over (done
+  // 0.65)" and went, cut off; "once a certain step is reached or something like that. Over." came
+  // as the next message.
+  const first = 'Or like to just give part of it and give an instruction to hand over';
+  const f = new Fake();
+  const live = new FakeLive(f);
+  const asked = [];
+  f.session.judge = async (said) => {
+    asked.push(said);
+    return said === first ? verdict('over', 0.65, 0) : verdict('over', 0.95, 0);
+  };
+  f.quiet(1000);
+  f.speak();
+  live.say(first);
+  f.quiet(400);
+  await until(() => asked.length === 1);
+  await sleep(100);
+  f.speak();
+  live.say(first + ' once a certain step is reached or something like that. Over.');
+  f.quiet(400);
+  await until(() => f.sent.length === 1, f.logText());
+  assert.equal(f.sent[0], first + ' once a certain step is reached or something like that.');
+  assert.ok(f.logText().includes('you went on after the phrase: not an ending, the turn goes on'), f.logText());
 });
 
 // Philipp's call, 6 November 2026, 08:49 (Android 3.6.0): Jev's answers on the send word, as logged.
@@ -631,8 +660,11 @@ const OPTIONS =
   ' know, like, first of all, maybe there are even more options, and then you should weigh the disadvantages and the' +
   ' advantages of those options.';
 
-/** Says text as the live text, ending a turn with Jev answering v; what was sent ('' none). */
-async function phraseSends(text, v, asked) {
+/**
+ * Says text as the live text, then quietMs of quiet, ending a turn with Jev answering v; what was
+ * sent ('' none).
+ */
+async function phraseSends(text, v, asked, quietMs = 400) {
   const f = new Fake();
   const live = new FakeLive(f);
   f.session.judge = async (said) => {
@@ -642,7 +674,7 @@ async function phraseSends(text, v, asked) {
   f.quiet(1000);
   f.speak();
   live.say(text);
-  f.quiet(400);
+  f.quiet(quietMs);
   await until(() => f.sent.length === 1 || reasons(f).includes('Not sent'));
   await sleep(100);
   return f.sent.length === 0 ? '' : f.sent[0];
@@ -650,8 +682,8 @@ async function phraseSends(text, v, asked) {
 
 test('overSendsWhenJevIsSureEnoughItWasMeantToSend', async () => {
   const asked = [];
-  // 08:52:31: "over (done 0.68)": sent (PHRASE_SEND_AT 0.6).
-  assert.equal(await phraseSends(OPTIONS + ' Over.', verdict('over', 0.68, 0), asked), OPTIONS);
+  // 08:52:31: "over (done 0.68)": sent (PHRASE_SEND_AT 0.6), after UNSURE_QUIET_MS of quiet.
+  assert.equal(await phraseSends(OPTIONS + ' Over.', verdict('over', 0.68, 0), asked, 1600), OPTIONS);
   // Under 0.6 it waits: Jev, told about the word and its pauses, decides (3 December 2026).
   assert.equal(await phraseSends('From, uh, since yesterday over.', verdict('unfinished', 0.48, 0), asked), '');
   assert.equal(await phraseSends('From, uh, since yesterday over. Well, over.', verdict('unfinished', 0.37, 0), asked), '');
@@ -742,7 +774,7 @@ test('overHeardAsOrAtTheEndAsksJevWithWhatsKnownAboutItAndGoesWhenItSaysSo', asy
   f.quiet(1000);
   f.speak();
   live.say('Then the PR is ready, I would say, or.');
-  f.quiet(400);
+  f.quiet(1600); // Jev's 0.8 isn't sure: a longer quiet.
   await until(() => f.sent.length === 1, f.logText());
   assert.equal(f.sent[0], 'Then the PR is ready, I would say');
   assert.equal(asked[0][1].candidate, 'or');

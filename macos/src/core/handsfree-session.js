@@ -2195,40 +2195,8 @@ class HandsFreeSession {
   }
 
   async phraseChecked(end, l, asked) {
-    const words = end ? this.endWords : this.sendHeard;
-    const need = end ? HandsFreeSession.END_QUIET_MS : HandsFreeSession.SEND_QUIET_MS;
     const waited = performance.now();
-    const until = waited + HandsFreeSession.PHRASE_WAIT_MS;
-    this._checkStep = 'pause';
-    this.changed();
-    while (this.segmenter.silentMs() < need) {
-      if (this._state !== State.LISTENING) return;
-      if (HandsFree.endsWith(l.text(), words) == null) {
-        this.log('you went on after the phrase: not an ending, the turn goes on');
-        return;
-      }
-      if (performance.now() > until) {
-        // The live text still ends with it, but sound went on: noise counted as speech (the car)
-        // looks like this, and so does talking on before its words came. Said on screen, with the
-        // levels in the log.
-        this.log(
-          format(
-            'no pause after the phrase in %d ms (sound went on: level %.0f, background %.0f, gate ×%.1f): it\'s left to your next pause',
-            HandsFreeSession.PHRASE_WAIT_MS,
-            this.meterLevel,
-            this.segmenter.background(),
-            this.gate,
-          ),
-        );
-        if (!end) this.reason('Heard %1$s, but sound went on after it (noise?): not sent. Pause a moment, or press Send', quote(this.phraseWord));
-        return;
-      }
-      await sleep(10);
-    }
-    if (HandsFree.endsWith(l.text(), words) == null) {
-      this.log('you went on after the phrase: not an ending, the turn goes on');
-      return;
-    }
+    if (!(await this.quietAfterPhrase(end, l, end ? HandsFreeSession.END_QUIET_MS : HandsFreeSession.SEND_QUIET_MS))) return;
     const quiet = Math.trunc(performance.now() - waited);
     this._checkStep = 'asking';
     this.changed();
@@ -2264,8 +2232,62 @@ class HandsFreeSession {
       this.changed();
       return;
     } else if (v == null) this.log('no Jev: the send word decides');
-    else if (v.send < HandsFreeSession.SEND_AT)
-      this.log(format('send phrase: Jev isn\'t sure you\'re done (done %.2f), but you said the send word: sent', v.send));
+    else if (v.send < HandsFreeSession.PHRASE_SURE_AT) {
+      // "…give an instruction to hand over" got 0.65 and went, cut off mid-sentence. After a send
+      // word you wait for the reply; mid-sentence you go on within a second.
+      this.log(format('send phrase: Jev isn\'t sure you\'re done (done %.2f): sent only after %d ms of quiet', v.send, HandsFreeSession.UNSURE_QUIET_MS));
+      if (!(await this.quietAfterPhrase(end, l, HandsFreeSession.UNSURE_QUIET_MS, asked.said))) return;
+    }
+    await this.phraseTaken(end, l, quiet);
+  }
+
+  /**
+   * Waits until you've been quiet for need ms with the live text still ending in the phrase: true.
+   * False when you went on, the call stopped listening, or sound went on for PHRASE_WAIT_MS (left
+   * to your next pause). With said (the turn as Jev was asked about it), any word more is going
+   * on, even when it ends with the send word again ("…hand over once it's done. Over.").
+   */
+  async quietAfterPhrase(end, l, need, said) {
+    const words = end ? this.endWords : this.sendHeard;
+    const wentOn = () =>
+      HandsFree.endsWith(l.text(), words) == null ||
+      (said != null && HandsFree.normalize(this.turnPrefix + ' ' + l.text()) !== HandsFree.normalize(said));
+    const until = performance.now() + HandsFreeSession.PHRASE_WAIT_MS;
+    this._checkStep = 'pause';
+    this.changed();
+    while (this.segmenter.silentMs() < need) {
+      if (this._state !== State.LISTENING) return false;
+      if (wentOn()) {
+        this.log('you went on after the phrase: not an ending, the turn goes on');
+        return false;
+      }
+      if (performance.now() > until) {
+        // The live text still ends with it, but sound went on: noise counted as speech (the car)
+        // looks like this, and so does talking on before its words came. Said on screen, with the
+        // levels in the log.
+        this.log(
+          format(
+            'no pause after the phrase in %d ms (sound went on: level %.0f, background %.0f, gate ×%.1f): it\'s left to your next pause',
+            HandsFreeSession.PHRASE_WAIT_MS,
+            this.meterLevel,
+            this.segmenter.background(),
+            this.gate,
+          ),
+        );
+        if (!end) this.reason('Heard %1$s, but sound went on after it (noise?): not sent. Pause a moment, or press Send', quote(this.phraseWord));
+        return false;
+      }
+      await sleep(10);
+    }
+    if (wentOn()) {
+      this.log('you went on after the phrase: not an ending, the turn goes on');
+      return false;
+    }
+    return this._state === State.LISTENING;
+  }
+
+  /** The phrase ends the turn: its final text is taken and sent, or the call ends. */
+  async phraseTaken(end, l, quiet) {
     const start = this.clock();
     this.writingSince = start;
     this._checkStep = 'writing';
@@ -3041,6 +3063,14 @@ Object.assign(HandsFreeSession, {
    * 37; the earlier rule (send unless under 0.3, exact "over" only) sent 52 and misfired on 4.
    */
   PHRASE_SEND_AT: 0.6,
+  /**
+   * Under this, Jev isn't sure a send word was meant to send: it goes only after UNSURE_QUIET_MS
+   * of quiet. Words of a sentence Jev took for sending got 0.65 to 0.87 ("let's go over", "…an
+   * instruction to hand over"), and the speaker went on within a second; after a real send word
+   * the next words came 6 s or more later (Philipp's call, 10 December 2026).
+   */
+  PHRASE_SURE_AT: 0.9,
+  UNSURE_QUIET_MS: 1500,
   /** Writing down took this long: shown as slow. */
   SLOW_WRITING_MS: 4000,
   /**
