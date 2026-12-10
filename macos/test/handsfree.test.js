@@ -181,9 +181,10 @@ test('aReplyArrivingWhileYourMessageIsWrittenDownIsDroppedOneForItWaitsUntilItsS
   try {
     f.quiet(1000);
     await f.talk();
-    // From before your turn: it waits, and is dropped when your message goes; never played.
+    // From before your turn, arriving during it: dropped at once, never played.
     f.session.reply('r0', 'Here\'s what I found.');
-    assert.equal(f.session.held(), 1);
+    assert.equal(f.session.held(), 0);
+    assert.ok(f.logText().includes('chief message r0 dropped unplayed (20 characters): it came during your turn'), f.logText());
     f.quiet(3000);
     f.session.tick();
     assert.equal(f.spoken.length, 0);
@@ -225,9 +226,8 @@ test('aReplyToAnOlderMessageIsntPlayedAndTheNextMessageSaysSo', async () => {
   assert.equal(f.session.endNote(), '');
 });
 
-test('whenYouTalkThePlayingReplyPausesAndYourMessageDropsItAndEveryQueuedOne', async () => {
-  // Philipp's design, 2 November 2026: "no queuing, just always canceled"; at 22:46: dropped once
-  // your message goes, not by talking alone.
+test('whenYouTalkThePlayingReplyStopsForGoodAndEveryQueuedOneIsDropped', async () => {
+  // Philipp's design, 2 November and 10 December 2026: "no queuing, just always canceled".
   const f = new Fake('Is the table booked? Over.', 'Wait, and the train? Over.');
   f.quiet(1000);
   await sendTurn(f, 1);
@@ -239,11 +239,11 @@ test('whenYouTalkThePlayingReplyPausesAndYourMessageDropsItAndEveryQueuedOne', a
   f.heardChars = 'One moment, I\'m checking'.length;
   for (let i = 0; i < 40 && f.session.state() === State.READING; i++) f.session.frame(frame(8000)); // You talk over it.
   assert.equal(f.session.state(), State.LISTENING, 'the playing reply stopped');
-  assert.equal(f.session.held(), 3, 'its rest first, then the queued ones: waiting');
+  assert.equal(f.session.held(), 0, 'nothing waits to play after your turn');
+  assert.ok(reasons(f).includes('2 replies weren\'t played: you started talking. Your next message tells the chief'), reasons(f));
   for (let i = 0; i < 20; i++) f.session.frame(frame(8000));
   f.quiet(1200);
   await until(() => f.sent.length === 2);
-  assert.ok(reasons(f).includes('3 replies weren\'t played: your new message went. It tells the chief'), reasons(f));
   assert.equal(
     f.sent[1],
     'Wait, and the train?\n\n[heard up to: "One moment, I\'m checking"] [not played from there: "the booking for you now."]' +
@@ -261,11 +261,11 @@ test('aReplyForAnOldTurnArrivingWhileYouTalkIsNeverPlayedOnlyTheNewTurnsReplyPla
   f.now.addAndGet(HandsFreeSession.TAIL_MS + 1);
   f.speak(); // Your next turn starts; the answer to the first comes meanwhile.
   f.session.reply('r1', 'Yes, it\'s booked for eight.');
-  assert.equal(f.session.held(), 1, 'it waits while you talk');
+  assert.equal(f.session.held(), 0, 'dropped: it came while you talk');
   f.quiet(1200);
   await until(() => f.sent.length === 2);
   assert.equal(f.sent[1], 'And the train?\n\n[not played: "Yes, it\'s booked for eight."]');
-  assert.ok(f.logText().includes('chief message r1 dropped unplayed (27 characters): your new message went'), f.logText());
+  assert.ok(f.logText().includes('chief message r1 dropped unplayed (27 characters): it came during your turn'), f.logText());
   // Late, after your turn ended: still the old turn's, never played.
   f.session.reply('r1', 'The window table, as you asked.');
   f.session.tick();
@@ -521,23 +521,34 @@ test('aCallEndingWithRepliesStillWaitingTellsTheChiefOnce', async () => {
   assert.equal(f.session.endNote(), '\n\n[not played: "The meeting moved to three."]');
 });
 
-test('aTurnThatComesToNothingLetsTheWaitingReplyPlay', async () => {
+test('aSoundWithoutWordsOnlyDelaysAReplyAndWordsDropIt', async () => {
   // Philipp, 2 November 2026, 22:46: noise started a turn that dropped the reply, and then he
-  // never heard anything. A reply is dropped only once your message goes.
+  // never heard anything. With live transcription only words make it your turn.
   const f = new Fake('');
+  const live = new FakeLive(f);
   f.quiet(1000);
   f.speak();
   f.session.reply('r0', 'Here\'s what I found.');
   await sleep(100);
-  assert.equal(f.spoken.length, 0, 'not while you talk');
+  assert.equal(f.spoken.length, 0, 'not while the sound goes on');
+  assert.ok(reasons(f).includes('Reply waits: a sound, no words yet'), reasons(f));
   f.quiet(1200);
-  await until(() => f.transcriptions === 1);
-  await until(() => f.spoken.length === 1);
+  await until(() => f.spoken.length === 1, f.logText());
   assert.deepEqual(f.spoken, ['Here\'s what I found.']);
   assert.equal(f.sent.length, 0);
   f.done();
+  f.now.addAndGet(HandsFreeSession.TAIL_MS + 1);
+  // Words, though, are your turn: a reply arriving now is dropped, not kept for after it.
+  f.speak();
+  live.say('Hold on, let me think');
+  f.session.reply('r0', 'And one more thing.');
+  await sleep(100);
+  assert.equal(f.session.held(), 0);
+  f.quiet(1200);
+  await sleep(150);
+  assert.deepEqual(f.spoken, ['Here\'s what I found.'], 'never played, also not after your words');
   f.session.end();
-  assert.equal(f.session.endNote(), '');
+  assert.ok(f.session.endNote().includes('[not played: "And one more thing."]'), f.session.endNote());
 });
 
 test('noiseBelowTheThresholdsNeverTakesTheFloor', async () => {
