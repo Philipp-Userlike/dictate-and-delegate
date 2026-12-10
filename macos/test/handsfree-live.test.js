@@ -739,7 +739,7 @@ test('overSaidAgainAfterJevHeldItBackSendsWithoutAskingAgain', async () => {
   assert.ok(reasons(f).includes('Sent: you said "over"'), reasons(f));
 });
 
-test('atAPauseATurnEndingWithOverNeedsLessFromJevOneWithoutItIsAsBefore', async () => {
+test('atAPauseOnlyATurnEndingWithOverIsJudgedOneWithoutItNeverSends', async () => {
   // 08:52:43, the pause after "Over. Over. Over.": Jev "over (done 0.59)", not sent. Now it goes
   // without asking.
   const f = new Fake(OPTIONS + ' Over. Over. Over.');

@@ -227,7 +227,7 @@ test('aReplyToAnOlderMessageIsntPlayedAndTheNextMessageSaysSo', async () => {
 });
 
 test('whenYouTalkThePlayingReplyStopsForGoodAndEveryQueuedOneIsDropped', async () => {
-  // Philipp's design, 2 November and 10 December 2026: "no queuing, just always canceled".
+  // Philipp's design, 2 November 2026: "no queuing, just always canceled"; restored 10 December 2026.
   const f = new Fake('Is the table booked? Over.', 'Wait, and the train? Over.');
   f.quiet(1000);
   await sendTurn(f, 1);

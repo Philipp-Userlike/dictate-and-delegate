@@ -8,8 +8,9 @@ const HandsFree = require('../../src/core/handsfree');
 const { HandsFreeSession, PartlySent } = require('../../src/core/handsfree-session');
 const { sleep, deferred } = require('../../src/core/util');
 
-// The fake's pause is 1 s (the app's is 5 s): a send or end word acts after a shorter quiet than
-// the app's, so it still acts before the pause. Tests of that quiet set the app's values.
+// The fake's pause ends a stretch after 1 s (the app's after 5 s). The quiet a send or end word
+// waits for is lowered here to stay under it; tests of that quiet restore the app's values
+// (APP_QUIET_MS).
 const APP_QUIET_MS = { send: HandsFreeSession.sendQuietMs, end: HandsFreeSession.endQuietMs };
 HandsFreeSession.sendQuietMs = 300;
 HandsFreeSession.endQuietMs = 700;

@@ -15,8 +15,8 @@
 //    wait to play later. Talking over a reply (BARGE_WORDS in the live text; without live
 //    transcription BARGE_MS of your speech) stops it for good. Only replies to your newest
 //    message play. Your next message (or the call's end) tells the chief how far you heard and
-//    what didn't play, so it says again what still matters (Philipp's design, 2 November and
-//    10 December 2026: "no queuing, just always canceled").
+//    what didn't play, so it says again what still matters (Philipp's design, 2 November 2026:
+//    "no queuing, just always canceled"; restored 10 December 2026).
 //  - Every decision it makes is a reason on screen (reasons()), in plain words, and in the log;
 //    a few moments get a quiet sound (Cue).
 //
@@ -1288,7 +1288,7 @@ class HandsFreeSession {
     for (const h of dropped) {
       h.dropped = true;
       this.outdatedNotes.push(new Note(h.text));
-      this.speakerDrop(h.prepared); // Let go when it comes, if it's still fetched.
+      this.speakerDrop(h.prepared); // A voice still being fetched is let go when it comes.
       this.log('chief message ' + h.request + ' dropped unplayed (' + h.text.length + ' characters): ' + why + '; your next message says it didn\'t play');
     }
     if (dropped.length === 1) this.reason('A reply wasn\'t played: %1$s. Your next message tells the chief', why);
@@ -2116,7 +2116,7 @@ class HandsFreeSession {
 
   /**
    * The live text ended with a send (or end) phrase. Jev is asked at once whether you're done (or
-   * saying goodbye), while the quiet after the phrase (sendQuietMs) is waited for, so it adds
+   * saying goodbye), while the quiet after the phrase (sendQuietMs, endQuietMs) is waited for, so it adds
    * nothing to the wait; then the model is asked for its final text, and if that still ends with
    * the phrase the turn goes (or the call ends) without waiting for your longer pause. A phrase
    * mid-sentence ("until the period is over", "hand over once …") sends nothing when you add a
@@ -2521,8 +2521,8 @@ class HandsFreeSession {
   /**
    * At a longer pause: a pause alone never sends or ends anything, you may only be thinking
    * (Philipp, 10 December 2026: "I thought it would just keep listening until I'm done"). Only
-   * when your words end with a send or end word (live transcription missed it, or Jev held it
-   * back before) is the judge asked whether it was meant, and it acts: sends, ends the call, or
+   * when your words end with a send or end word (live transcription missed it, or Jev wasn't sure
+   * enough when you said it) is the judge asked whether it was meant, and it acts: sends, ends the call, or
    * listens on. Without a judge the words decide.
    */
   async decide(text, parts, prefix, version, finalText) {
@@ -2967,7 +2967,8 @@ Object.assign(HandsFreeSession, {
    * over", "let me try it over") the next words came within a second, also when Jev was sure (up
    * to 0.96); after a real send word they came 6 s or more later (scripts/qa/turn-eval.js and
    * Philipp's calls, 10 December 2026). Without that quiet within PHRASE_WAIT_MS the phrase is
-   * left to your next pause. Tests with a pause shorter than this change it.
+   * left to your next pause. The test fakes' pause is 1 s, so they lower these
+   * (test/support/handsfree-fakes.js).
    */
   sendQuietMs: 1500,
   endQuietMs: 1500,

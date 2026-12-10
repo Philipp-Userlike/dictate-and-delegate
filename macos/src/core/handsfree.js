@@ -3,10 +3,10 @@
 //
 // Hands-free mode: talking with the chief of staff without touching the computer. It listens
 // (voice activity, no model), transcribes each stretch of speech once when you pause, and sends the
-// message only when Jev says you're clearly done, asked when you say a send word ("over") or pause
-// a few seconds; an end word ends the mode, and so does a long silence (sending nothing). The chief's spoken replies are read aloud; talking over
-// one stops it. These are the settings and the pure parts: keyword matching and the voice activity
-// segmenter.
+// message only when you end with a send word ("over") and Jev agrees it was meant to send; a pause
+// alone never sends. An end word ends the mode, and so does a long silence (sending nothing). The
+// chief's spoken replies are read aloud; talking over one stops it. These are the settings and the
+// pure parts: keyword matching and the voice activity segmenter.
 
 // 16 kHz 16-bit mono PCM, as the Android app's AudioFiles.
 const { RATE, BYTES_PER_SECOND, wav } = require('./audio-files');

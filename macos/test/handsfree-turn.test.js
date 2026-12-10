@@ -288,8 +288,8 @@ test('aReplyTalkedOverWithNoMessageAfterItIsNotedWithTheCallsEnd', async () => {
 });
 
 test('aPauseNeverSendsNorLetsAReplyPlayOverYourUnsentWords', async () => {
-  // Philipp, 10 December 2026: a pause sent half a thought ("you asked your question (72%)"), and
-  // at the next pause Jev's "not done" let a waiting reply play over him.
+  // Philipp, 10 December 2026: a pause sent half a thought (Jev was 72% sure it was a finished
+  // question), and at the next pause Jev's "not done" let a waiting reply play over him.
   const f = new Fake('Okay, we have a plan to monitor them?', 'But what we really want is tracking. Over.');
   const asked = [];
   f.session.judge = async (said) => {
