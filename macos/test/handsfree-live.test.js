@@ -617,7 +617,7 @@ test('onTheSendWordJevOnlyHasToNotBeSureYoureMidSentence', async () => {
   f.speak();
   live.say('Book the table. Over.');
   f.quiet(400);
-  await until(() => f.logText().includes('send phrase: Jev isn\'t sure you\'re done (done 0.60): sent only after 1500 ms of quiet'), f.logText());
+  await until(() => f.logText().includes('send phrase: Jev isn\'t sure you\'re done (done 0.60): waiting for 1500 ms of quiet before sending'), f.logText());
   await sleep(100);
   assert.equal(f.sent.length, 0); // Not sure: a longer quiet decides.
   f.quiet(1200);
@@ -774,7 +774,7 @@ test('overHeardAsOrAtTheEndAsksJevWithWhatsKnownAboutItAndGoesWhenItSaysSo', asy
   f.quiet(1000);
   f.speak();
   live.say('Then the PR is ready, I would say, or.');
-  f.quiet(1600); // Jev's 0.8 isn't sure: a longer quiet.
+  f.quiet(1600); // Jev's 0.8 is under PHRASE_SURE_AT: it needs UNSURE_QUIET_MS of quiet.
   await until(() => f.sent.length === 1, f.logText());
   assert.equal(f.sent[0], 'Then the PR is ready, I would say');
   assert.equal(asked[0][1].candidate, 'or');

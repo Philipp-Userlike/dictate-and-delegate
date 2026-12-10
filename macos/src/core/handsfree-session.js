@@ -2235,17 +2235,17 @@ class HandsFreeSession {
     else if (v.send < HandsFreeSession.PHRASE_SURE_AT) {
       // "…give an instruction to hand over" got 0.65 and went, cut off mid-sentence. After a send
       // word you wait for the reply; mid-sentence you go on within a second.
-      this.log(format('send phrase: Jev isn\'t sure you\'re done (done %.2f): sent only after %d ms of quiet', v.send, HandsFreeSession.UNSURE_QUIET_MS));
+      this.log(format('send phrase: Jev isn\'t sure you\'re done (done %.2f): waiting for %d ms of quiet before sending', v.send, HandsFreeSession.UNSURE_QUIET_MS));
       if (!(await this.quietAfterPhrase(end, l, HandsFreeSession.UNSURE_QUIET_MS, asked.said))) return;
     }
     await this.phraseTaken(end, l, quiet);
   }
 
   /**
-   * Waits until you've been quiet for need ms with the live text still ending in the phrase: true.
-   * False when you went on, the call stopped listening, or sound went on for PHRASE_WAIT_MS (left
-   * to your next pause). With said (the turn as Jev was asked about it), any word more is going
-   * on, even when it ends with the send word again ("…hand over once it's done. Over.").
+   * True once you've been quiet for need ms and the live text still ends with the phrase. False
+   * when you went on, the call stopped listening, or sound went on for PHRASE_WAIT_MS (left to
+   * your next pause). Given said (the turn text Jev judged), any word added after it counts as
+   * going on, even when the text again ends with the send word ("…hand over once it's done. Over.").
    */
   async quietAfterPhrase(end, l, need, said) {
     const words = end ? this.endWords : this.sendHeard;
@@ -3064,10 +3064,11 @@ Object.assign(HandsFreeSession, {
    */
   PHRASE_SEND_AT: 0.6,
   /**
-   * Under this, Jev isn't sure a send word was meant to send: it goes only after UNSURE_QUIET_MS
-   * of quiet. Words of a sentence Jev took for sending got 0.65 to 0.87 ("let's go over", "…an
-   * instruction to hand over"), and the speaker went on within a second; after a real send word
-   * the next words came 6 s or more later (Philipp's call, 10 December 2026).
+   * Between PHRASE_SEND_AT and this, Jev isn't sure a send word was meant to send: it goes only
+   * after UNSURE_QUIET_MS of quiet. A send word said mid-sentence ("let's go over", "…an
+   * instruction to hand over") still got 0.65 to 0.87 from Jev, and the speaker went on within a
+   * second; after a real send word the next words came 6 s or more later (scripts/qa/turn-eval.js
+   * and Philipp's call, 10 December 2026).
    */
   PHRASE_SURE_AT: 0.9,
   UNSURE_QUIET_MS: 1500,
