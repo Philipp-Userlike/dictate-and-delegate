@@ -1348,7 +1348,7 @@ class HandsFreeSession {
   /**
    * A spoken message from the chief: its audio is fetched right away, while the floor stays open;
    * once ready it's read on an open floor, else held. published is when ntfy got it (unix ms, 0 if
-   * unknown), for the log's timings; untagged: the talker's update without a request ID. Its
+   * unknown), for the log's timings; untagged: an update without a request ID. Its
    * request is then the latest one handed over (lastRequest), also while that message is on its
    * way: it answers that one.
    */

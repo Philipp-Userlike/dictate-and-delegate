@@ -419,10 +419,10 @@ public final class HandsFreeService extends Service {
               bb.ntfyTopic(),
               System.currentTimeMillis() / 1000 - 5,
               request -> session != null && session.ours(request),
-              // With a talker, its spoken updates from the chief carry no request: the latest one's.
+              // Spoken updates without a request ID (from the talker, or from the chief in a call without one) answer the latest request.
               () -> {
                 HandsFreeSession s = session;
-                return callTalker.isEmpty() || s == null ? "" : s.lastRequest();
+                return s == null ? "" : s.lastRequest();
               },
               (request, text, published, untagged) -> {
                 HandsFreeSession s = session;

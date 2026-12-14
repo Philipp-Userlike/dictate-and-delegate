@@ -410,8 +410,8 @@ class HandsFreeCall {
         this.repliesHandle = opts.replies({
           sinceSeconds: Math.trunc(Date.now() / 1000) - 5,
           ours: (request) => call.session != null && call.session.ours(request),
-          // With a talker, its spoken updates from the chief carry no request: the latest one's.
-          untagged: () => (call.talker === '' || call.session == null ? '' : call.session.lastRequest()),
+          // Spoken updates without a request ID (from the talker, or from the chief in a call without one) answer the latest request.
+          untagged: () => (call.session == null ? '' : call.session.lastRequest()),
           onReply: (request, text, published = 0, untagged = false) => {
             const s = call.session;
             if (s != null) s.reply(request, text, published, untagged);

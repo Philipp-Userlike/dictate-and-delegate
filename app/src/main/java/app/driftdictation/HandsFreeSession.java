@@ -1554,7 +1554,7 @@ final class HandsFreeSession {
   }
 
   /**
-   * As above; untagged: the talker's update without a request ID. Its request is then the latest
+   * As above; untagged: an update without a request ID. Its request is then the latest
    * one handed over (lastRequest), also while that message is on its way: it answers that one.
    */
   void reply(String request, String text, long published, boolean untagged) {
