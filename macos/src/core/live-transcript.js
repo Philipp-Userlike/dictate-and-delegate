@@ -85,16 +85,22 @@ function speakerName(label) {
 function toMarkdown(t) {
   const start = new Date(t.startedAt);
   const date = start.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-  const lines = [`# Transcript, ${date}, ${clockTime(t.startedAt)}–${clockTime(t.endedAt || t.startedAt)}`, ''];
+  const body = turnsMarkdown(t.turns);
+  return `# Transcript, ${date}, ${clockTime(t.startedAt)}–${clockTime(t.endedAt || t.startedAt)}\n` + (body ? '\n' + body + '\n' : '');
+}
+
+/** Turns as Markdown: each speaker's turns under their name and the time they began. */
+function turnsMarkdown(turns) {
+  const lines = [];
   let last = null;
-  for (const turn of t.turns) {
+  for (const turn of turns) {
     if (turn.speaker !== last) {
       lines.push(`**${speakerName(turn.speaker)}** (${clockTime(turn.at)})`, '');
       last = turn.speaker;
     }
     lines.push(turn.text, '');
   }
-  return lines.join('\n');
+  return lines.join('\n').trimEnd();
 }
 
 class LiveTranscript {
@@ -352,4 +358,4 @@ class LiveTranscript {
   }
 }
 
-module.exports = { LiveTranscript, TranscriptStore, toMarkdown, summary, speakerName, newId, MODEL, PER_HOUR, RETRY_MS, TERMINATE_WAIT_MS };
+module.exports = { LiveTranscript, TranscriptStore, toMarkdown, turnsMarkdown, clockTime, summary, speakerName, newId, MODEL, PER_HOUR, RETRY_MS, TERMINATE_WAIT_MS };

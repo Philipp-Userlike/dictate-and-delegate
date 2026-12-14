@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const scroller = $('scroller'), turnsEl = $('turns');
 
 /** The recording as the main process last said; which transcript is shown ('' = the one recording). */
-let live = { state: 'idle', connection: 'closed', error: '', id: '', startedAt: 0, recordedMs: 0, turns: [], partial: null };
+let live = { state: 'idle', connection: 'closed', error: '', id: '', startedAt: 0, recordedMs: 0, turns: [], partial: null, meeting: null, feed: { sending: false, error: '', everyMs: 0 } };
 let liveAt = Date.now();
 let viewing = '';
 let shown = null; // A past transcript, loaded.
@@ -168,7 +168,7 @@ function renderHeader() {
   const id = viewing || live.id;
   for (const b of ['copy', 'save']) $(b).disabled = !id;
   $('delete').hidden = !viewing;
-  const error = callError || live.error;
+  const error = callError || live.error || live.feed.error;
   $('error').hidden = !error;
   $('error').textContent = error;
   tick();
@@ -214,6 +214,8 @@ async function view(id) {
     viewing = id;
     renderTranscript();
     renderList();
+    renderMeeting();
+    showPage(await call('view', id));
   });
 }
 
@@ -226,6 +228,7 @@ $('start').onclick = () =>
     liveAt = Date.now();
     renderTranscript();
     await loadList();
+    showPage(await call('view', ''));
   });
 $('pause').onclick = () => act(async () => {
   live = await call('pause');
@@ -234,10 +237,11 @@ $('pause').onclick = () => act(async () => {
 });
 $('new').onclick = () =>
   act(async () => {
-    live = await call('newTranscript');
     viewing = '';
+    live = await call('newTranscript');
     renderTranscript();
     await loadList();
+    showPage(await call('view', ''));
   });
 $('copy').onclick = () => act(async () => {
   await call('copy', viewing || live.id);
@@ -262,6 +266,75 @@ function flash(button, text) {
   setTimeout(() => (button.textContent = was), 1200);
 }
 
+// ------------------------------------------------------------------ meeting mode
+
+/** The transcript shown: the one recording, or a past one. */
+function current() {
+  return viewing === '' ? live : shown;
+}
+
+function renderMeeting() {
+  const t = current();
+  const m = t ? t.meeting : null;
+  $('meetingbar').hidden = !t || !t.id;
+  $('linkrow').hidden = !!m;
+  $('linked').hidden = !m;
+  $('pane').hidden = !m && !$('page').src;
+  if (!m) return;
+  $('agent').textContent = 'Meeting agent: ' + (m.title || m.threadId);
+  const recording = viewing === '' && live.state === 'recording';
+  const unsent = t.turns.length - m.sent;
+  let sent = live.feed.sending && viewing === '' ? 'Sending…' : m.sent ? 'Sent up to ' + clock(m.sentAt) : 'Nothing sent yet';
+  if (recording) sent += ' · next around ' + clock(m.sentAt + live.feed.everyMs) + (unsent ? '' : ' if anything is said');
+  $('sent').textContent = sent;
+  $('sendnow').hidden = viewing !== '';
+  $('sendnow').disabled = live.feed.sending;
+}
+
+/** Shows the agent's page; '' while there is none. */
+function showPage(url) {
+  if (url && $('page').src !== url) $('page').src = url;
+  if (!url) $('page').removeAttribute('src');
+  $('page').hidden = !url;
+  $('nopage').hidden = !!url;
+  renderMeeting();
+}
+
+$('link').onclick = () =>
+  act(async () => {
+    const t = await call('link', current().id, $('thread').value.trim());
+    if (viewing === '') live.meeting = t.meeting;
+    else shown = t;
+    $('thread').value = '';
+    renderMeeting();
+  });
+$('thread').addEventListener('keydown', (e) => e.key === 'Enter' && $('link').click());
+$('unlink').onclick = () =>
+  act(async () => {
+    const t = await call('unlink', current().id);
+    if (viewing === '') live.meeting = null;
+    else shown = t;
+    renderMeeting();
+  });
+$('sendnow').onclick = () =>
+  act(async () => {
+    live = await call('sendNow');
+    renderMeeting();
+  });
+
+async function fullScreen(on) {
+  document.body.classList.toggle('full', on);
+  $('exitfull').hidden = !on;
+  await call('fullScreen', on);
+}
+$('full').onclick = () => act(() => fullScreen(true));
+$('exitfull').onclick = () => act(() => fullScreen(false));
+document.addEventListener('keydown', (e) => e.key === 'Escape' && document.body.classList.contains('full') && act(() => fullScreen(false)));
+
+dd.on('transcript:page', ({ id, url }) => {
+  if (id === (viewing || live.id)) showPage(url);
+});
+
 // ------------------------------------------------------------------ updates
 
 let lastState = '';
@@ -270,6 +343,7 @@ dd.on('transcript:update', (snap) => {
   liveAt = Date.now();
   if (viewing === '') renderTranscript();
   renderHeader();
+  renderMeeting();
   // The list follows the recording's start, pause and end, and refreshes while words come in (every 15 s).
   const state = snap.state + ':' + snap.id;
   if (state !== lastState) {
@@ -288,5 +362,6 @@ setInterval(() => live.state === 'recording' && loadList().catch(() => {}), 1500
     $('footer').textContent = 'AssemblyAI STT-3.7 Realtime with speaker labels · about $' + s.perHour.toFixed(2) + ' an hour while recording · kept on this Mac';
     renderTranscript();
     await loadList();
+    showPage(await call('view', ''));
   });
 })();
