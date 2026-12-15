@@ -245,6 +245,11 @@ function networkChanged(now) {
   append(stamp(state.clock()) + SEP + 'network now' + SEP + now);
 }
 
+/** The network watcher couldn't look (route failed or didn't answer in time): the network stays as it was. */
+function networkLookFailed(why) {
+  append(stamp(state.clock()) + SEP + 'network look failed' + SEP + why);
+}
+
 // ------------------------------------------------------------------ the line
 
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -510,6 +515,7 @@ module.exports = {
   event,
   callStarted,
   networkChanged,
+  networkLookFailed,
   stamp,
   time,
   line,
