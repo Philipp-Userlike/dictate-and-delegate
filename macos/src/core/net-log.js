@@ -245,7 +245,7 @@ function networkChanged(now) {
   append(stamp(state.clock()) + SEP + 'network now' + SEP + now);
 }
 
-/** The network watcher couldn't look (route failed or didn't answer in time): the network stays as it was. */
+/** The network watcher couldn't look (route failed or didn't answer in time): the last known network is kept. */
 function networkLookFailed(why) {
   append(stamp(state.clock()) + SEP + 'network look failed' + SEP + why);
 }

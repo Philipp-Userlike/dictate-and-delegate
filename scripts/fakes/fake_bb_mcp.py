@@ -31,8 +31,9 @@ Test control (not part of bb):
 
   POST /test/fail     {"kind": "spawn"|"tell"|"show"|"any", "error": "tool"|"killed"|"http401"|"http503"|"rpc"|"lost"}
                       queues one failure for the next matching call: "tool" is an isError result
-                      ("bb thread tell failed: …"), "killed" the one bb gives when the run tool
-                      stopped the snippet's bb command at its time limit, "httpNNN" answers that HTTP status, "rpc" a
+                      ("bb thread tell failed: …"), "killed" the isError result bb gives when its
+                      run tool stops a snippet's bb command at the time limit ("bb exited with
+                      null"), "httpNNN" answers that HTTP status, "rpc" a
                       JSON-RPC error, "lost" does the call and then answers 502 (the answer lost on
                       the way, as when bb Connect's tunnel drops); with "thread": "thr_…", only a
                       call for that thread (a tell to the talker, not the chief).

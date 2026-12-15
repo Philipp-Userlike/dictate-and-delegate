@@ -217,7 +217,7 @@ test('theMacsNetworkComesFromTheDefaultRoute', async () => {
   const s = new NetState.NetState({ exec, interfaces: () => ({ en0: [v4, v6] }), onChange: (d) => changes.push(d), onFailed: (w) => failures.push(w) });
   assert.equal(s.describe(), '');
   await s.refresh();
-  // A route that fails or doesn't answer in time says nothing about the network: it stays online.
+  // When the route command fails or doesn't answer in time, that says nothing about the network: it stays online.
   route = 'busy';
   await s.refresh();
   assert.ok(!s.offline());

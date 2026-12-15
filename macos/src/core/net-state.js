@@ -6,7 +6,7 @@
 // processes, so the description is kept and refreshed in the background (every 15 s, and soon
 // after a failed request): logging never waits for it. Changes go into the log as they happen.
 // Only route saying there's no default route means offline: when route itself fails or doesn't
-// answer in time (the Mac too busy to start it), the last description stays and the failure is
+// answer in time (e.g. the Mac is too busy to start it), the last description stays and the failure is
 // logged.
 
 const { execFile } = require('child_process');
@@ -62,7 +62,7 @@ function describe(iface, ports, interfaces) {
   return kindOf(iface, ports[iface]) + ' (' + iface + '), ' + families(interfaces[iface]);
 }
 
-/** { out } when the command worked, else { failed }: its error with what it wrote to stderr. */
+/** { out } when the command worked, else { failed }: what it wrote to stderr, or the error message when stderr is empty. */
 function run(exec, cmd, args) {
   return new Promise((resolve) => {
     exec(cmd, args, { timeout: 3000 }, (err, stdout, stderr) =>
