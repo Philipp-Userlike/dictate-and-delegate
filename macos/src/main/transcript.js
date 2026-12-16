@@ -173,10 +173,6 @@ function createTranscripts({ ctx, audio, preload }) {
       if (!/^https:\/\/claude\.ai\//.test(link)) throw new Error("The meeting agent's artifact link is not a claude.ai link: " + link);
       shell.openExternal(link);
     },
-    fullScreen(on) {
-      win.setFullScreen(!!on);
-      return !!on;
-    },
     list: () => store.list(),
     load,
     copy(id) {
