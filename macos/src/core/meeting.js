@@ -2,10 +2,12 @@
 // Meeting mode: a live transcript linked to a bb thread. Its agent gets what was said every few
 // minutes (or at once, when the user presses Send now), and keeps one HTML page of the meeting,
 // meeting.html in its thread storage, which the transcript window shows beside the transcript.
+// The agent also publishes that page as a claude.ai artifact and leaves its link in
+// meeting-artifact.txt, so the window can open it in the browser.
 //
 // The link lives in the transcript itself (t.meeting), so it survives Pause, Resume and a restart:
 // { threadId, title, sent: turns sent so far, sentAt: when they went, briefed: the agent got the
-// briefing, pageSha: the page last shown }.
+// briefing, pageSha: the page last shown, artifact: the page's claude.ai link, '' before there is one }.
 
 const bridgeLib = require('./bb-bridge');
 const { turnsMarkdown, clockTime } = require('./live-transcript');
@@ -15,6 +17,9 @@ const EVERY_MS = 3 * 60_000;
 
 /** The page the agent keeps, in its thread storage. */
 const PAGE = 'meeting.html';
+
+/** The file in its thread storage where the agent leaves the claude.ai link of the page's artifact. */
+const ARTIFACT_LINK = 'meeting-artifact.txt';
 
 /** The first message to the agent: what it gets and what it's for. */
 function briefing(name) {
@@ -26,22 +31,32 @@ function briefing(name) {
     '',
     'Keep one HTML page that shows the meeting, and rewrite it after each transcript message: `$BB_THREAD_STORAGE/' + PAGE + '`. ' + who + ' sees it next to the transcript, also full screen, and it reloads when the file changes. Show what helps follow and steer the meeting: the topics so far, decisions, action items with owners, open questions, and what you found out or prepared. Visualise where it helps (a timeline, a diagram, a table). One self-contained file: inline CSS and JS, no outside resources. It must read well in light and dark mode.',
     '',
+    'Also publish the page as a claude.ai artifact, so ' + who + ' can open and share it outside the app: after each rewrite, publish that same file from disk to the artifact (create the artifact when you first write the page in this meeting, then republish it after each rewrite), and write its claude.ai link to `$BB_THREAD_STORAGE/' + ARTIFACT_LINK + '`. The page has to work both as a plain file and as an artifact, so use nothing that needs the artifact runtime (connectors, stored data, asking Claude).',
+    '',
     'Beyond the page, do what the meeting needs: look things up, check facts, prepare drafts. Hand longer work to child threads so you are ready for the next message. Send nothing to anyone in the meeting.',
     '',
     'When "[meeting ended]" comes, finish the page: a short summary, the decisions and the action items.',
   ].join('\n');
 }
 
-/** Looks at the agent's page: {missing} before it wrote one, {same} if unchanged since sha, else {sha, html}. */
+/**
+ * Looks at the agent's page: {missing} before it wrote one, else {same: true, artifact} if unchanged
+ * since sha, or {sha, html, artifact}. artifact: the link it left, '' before it published one.
+ */
 function pageSnippet(threadId, sha) {
   return (
     'const s = await bb.json(["status"]);\n' +
-    'const path = s.dataDir + "/thread-storage/" + ' + JSON.stringify(threadId) + ' + "/' + PAGE + '";\n' +
-    'let f;\n' +
-    'try { f = await bb.json(["file","read",path]); }\n' +
-    'catch (e) { if (/Path does not exist|ENOENT/.test(String(e && e.message || e))) return {missing: true}; throw e; }\n' +
-    'if (f.sha256 === ' + JSON.stringify(sha || '') + ') return {same: true};\n' +
-    'return {sha: f.sha256, html: f.content};'
+    'const dir = s.dataDir + "/thread-storage/" + ' + JSON.stringify(threadId) + ';\n' +
+    'const read = async (name) => {\n' +
+    '  try { return await bb.json(["file","read",dir + "/" + name]); }\n' +
+    '  catch (e) { if (/Path does not exist|ENOENT/.test(String(e && e.message || e))) return null; throw e; }\n' +
+    '};\n' +
+    'const f = await read("' + PAGE + '");\n' +
+    'if (!f) return {missing: true};\n' +
+    'const link = await read("' + ARTIFACT_LINK + '");\n' +
+    'const artifact = link ? link.content.trim() : "";\n' +
+    'if (f.sha256 === ' + JSON.stringify(sha || '') + ') return {same: true, artifact};\n' +
+    'return {sha: f.sha256, html: f.content, artifact};'
   );
 }
 
@@ -84,7 +99,7 @@ class MeetingFeed {
     if (!id) throw new Error('That is not a bb thread ID or link.');
     const s = await this.bb.run(bridgeLib.showSnippet(id));
     if (s.archived) throw new Error('That thread is archived.');
-    t.meeting = { threadId: id, title: s.title, sent: t.turns.length, sentAt: this.clock(), briefed: false, pageSha: '' };
+    t.meeting = { threadId: id, title: s.title, sent: t.turns.length, sentAt: this.clock(), briefed: false, pageSha: '', artifact: '' };
     this.save(t);
     this.error = '';
     this.log('meeting: ' + t.id + ' linked to ' + id);
@@ -131,15 +146,19 @@ class MeetingFeed {
     }
   }
 
-  /** The agent's page, if it changed since the one shown: {sha, html}; null otherwise. */
+  /**
+   * The agent's page, if it or its artifact link changed since the ones shown: {html, artifact},
+   * html null when only the link changed; null otherwise.
+   */
   async page(t) {
     const m = t.meeting;
     const r = await this.bb.run(pageSnippet(m.threadId, m.pageSha));
-    if (r.missing || r.same) return null;
-    m.pageSha = r.sha;
+    if (r.missing || (r.same && r.artifact === (m.artifact || ''))) return null;
+    if (!r.same) m.pageSha = r.sha;
+    m.artifact = r.artifact;
     this.save(t);
-    return { sha: r.sha, html: r.html };
+    return { html: r.same ? null : r.html, artifact: r.artifact };
   }
 }
 
-module.exports = { MeetingFeed, briefing, update, pageSnippet, EVERY_MS, PAGE };
+module.exports = { MeetingFeed, briefing, update, pageSnippet, EVERY_MS, PAGE, ARTIFACT_LINK };

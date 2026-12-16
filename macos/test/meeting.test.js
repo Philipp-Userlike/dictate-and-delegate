@@ -65,6 +65,7 @@ test('whatIsNewGoesEveryThreeMinutesWithTheBriefingFirst', async () => {
   const first = bb.told[0].msg;
   assert.match(first, /^\[meeting started\] .*Philipp's Mac/);
   assert.match(first, /\$BB_THREAD_STORAGE\/meeting\.html/);
+  assert.match(first, /claude\.ai artifact.*\$BB_THREAD_STORAGE\/meeting-artifact\.txt/);
   assert.match(first, /\[meeting 20261208-140000\] \[transcript 14:01–14:01\]\n\n\*\*Speaker A\*\* \(14:01\)\n\nLet us plan the release\.$/);
 
   // Three minutes after the last send, and only with something new.
@@ -106,7 +107,7 @@ test('aFailedSendIsShownAndItsTurnsGoWithTheNext', async () => {
   assert.equal(t.meeting.sent, 2);
 });
 
-test('thePageIsReadFromTheThreadStorageOnlyWhenItChanged', async () => {
+test('thePageAndItsArtifactLinkAreReadFromTheThreadStorageOnlyWhenTheyChanged', async () => {
   const bb = fakeBb();
   const clock = { now: at(0) };
   const feed = feedFor(bb, clock);
@@ -114,6 +115,10 @@ test('thePageIsReadFromTheThreadStorageOnlyWhenItChanged', async () => {
   await feed.link(t, 'thr_abc123');
   assert.equal(await feed.page(t), null); // Not written yet.
   bb.files['/data/thread-storage/thr_abc123/meeting.html'] = '<h1>Release</h1>';
-  assert.deepEqual(await feed.page(t), { sha: 'sha-16', html: '<h1>Release</h1>' });
+  assert.deepEqual(await feed.page(t), { html: '<h1>Release</h1>', artifact: '' });
   assert.equal(await feed.page(t), null); // The same page.
+  bb.files['/data/thread-storage/thr_abc123/meeting-artifact.txt'] = 'https://claude.ai/artifact/abc\n';
+  assert.deepEqual(await feed.page(t), { html: null, artifact: 'https://claude.ai/artifact/abc' }); // Only the link is new.
+  assert.equal(t.meeting.artifact, 'https://claude.ai/artifact/abc');
+  assert.equal(await feed.page(t), null);
 });

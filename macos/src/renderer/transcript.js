@@ -280,6 +280,7 @@ function renderMeeting() {
   $('linkrow').hidden = !!m;
   $('linked').hidden = !m;
   $('pane').hidden = !m && !$('page').src;
+  $('artifact').hidden = !(m && m.artifact);
   if (!m) return;
   $('agent').textContent = 'Meeting agent: ' + (m.title || m.threadId);
   const recording = viewing === '' && live.state === 'recording';
@@ -328,11 +329,14 @@ async function fullScreen(on) {
   await call('fullScreen', on);
 }
 $('full').onclick = () => act(() => fullScreen(true));
+$('artifact').onclick = () => act(() => call('openArtifact', current().id));
 $('exitfull').onclick = () => act(() => fullScreen(false));
 document.addEventListener('keydown', (e) => e.key === 'Escape' && document.body.classList.contains('full') && act(() => fullScreen(false)));
 
-dd.on('transcript:page', ({ id, url }) => {
-  if (id === (viewing || live.id)) showPage(url);
+dd.on('transcript:page', ({ id, url, artifact }) => {
+  if (id !== (viewing || live.id)) return;
+  current().meeting.artifact = artifact;
+  showPage(url);
 });
 
 // ------------------------------------------------------------------ updates

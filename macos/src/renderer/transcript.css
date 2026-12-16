@@ -81,6 +81,7 @@ footer { border-top: 1px solid var(--line); padding: 6px 16px; color: var(--mute
 .agent { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sent { color: var(--muted); flex: 1; white-space: nowrap; }
 #pane { width: 50%; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; position: relative; }
+.panehead button + button { margin-left: 6px; }
 .panehead { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
 #page { flex: 1; border: 0; width: 100%; background: var(--bg); }
 #nopage { padding: 16px; }
