@@ -100,7 +100,7 @@ test('aCallTellsTheChiefItStartedSendsATurnKeepsItsNoteReadsTheReplyAndTellsTheE
     const call = new HandsFreeCall(w.opts);
     const session = call.start();
     await until(() => w.told.length === 1);
-    assert.deepEqual(w.told[0], [['thr_chief', HandsFree.CALL_STARTED]]);
+    assert.deepEqual(w.told[0], [['thr_chief', HandsFree.callStarted('')]]);
     talk(call);
     await until(() => w.sent.length === 1);
     assert.equal(w.sent[0].said, 'Book the hotel.');

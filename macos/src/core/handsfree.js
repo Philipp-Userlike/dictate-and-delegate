@@ -21,9 +21,15 @@ const CALL_ENDED = '[hands-free call ended]';
 /** The call start as the talker gets it: marked, so its skill is used. */
 const TALKER_CALL_STARTED = CALL_STARTED + ' [you are the talker]';
 
+/**
+ * Without a talker the chief speaks every reply itself. Its context may have been compacted since it
+ * last read the skill, so the call start names the skill.
+ */
+const SPEAK_YOURSELF = '[use the dictate-and-delegate skill: post every spoken reply to ntfy yourself]';
+
 /** The chief's call start: it names the talker, if there is one, so the chief sends it its results. */
 function callStarted(talker) {
-  return !talker ? CALL_STARTED : CALL_STARTED + ' [talker: ' + talker + ']';
+  return !talker ? CALL_STARTED + ' ' + SPEAK_YOURSELF : CALL_STARTED + ' [talker: ' + talker + ']';
 }
 
 /** Prefs keys. */
