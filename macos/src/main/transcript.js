@@ -8,7 +8,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { BrowserWindow, clipboard, dialog, ipcMain } = require('electron');
+const { BrowserWindow, clipboard, dialog, ipcMain, shell } = require('electron');
 const { pathToFileURL } = require('url');
 const { LiveTranscript, TranscriptStore, toMarkdown, PER_HOUR } = require('../core/live-transcript');
 const streaming = require('../core/streaming-speech');
@@ -73,8 +73,8 @@ function createTranscripts({ ctx, audio, preload }) {
       if (!shown.meeting) continue;
       const page = await feed.page(shown);
       if (!page) continue;
-      fs.writeFileSync(pageFile(id), page.html);
-      if (open) win.webContents.send('transcript:page', { id, url: meetingPageUrl(id) });
+      if (page.html !== null) fs.writeFileSync(pageFile(id), page.html);
+      if (open) win.webContents.send('transcript:page', { id, url: meetingPageUrl(id), artifact: page.artifact });
     }
   }
   /** One tick at a time: a slow bb mustn't stack them. */
@@ -166,6 +166,12 @@ function createTranscripts({ ctx, audio, preload }) {
       const shownId = id || (live && live.transcript ? live.transcript.id : '');
       tickOnce();
       return shownId ? meetingPageUrl(shownId) : '';
+    },
+    /** Opens the meeting page's claude.ai artifact in the browser. */
+    openArtifact(id) {
+      const link = load(id).meeting.artifact;
+      if (!/^https:\/\/claude\.ai\//.test(link)) throw new Error("The meeting agent's artifact link is not a claude.ai link: " + link);
+      shell.openExternal(link);
     },
     fullScreen(on) {
       win.setFullScreen(!!on);
