@@ -22,8 +22,8 @@ const CALL_ENDED = '[hands-free call ended]';
 const TALKER_CALL_STARTED = CALL_STARTED + ' [you are the talker]';
 
 /**
- * Without a talker the chief speaks every reply itself. Its context may have been compacted since it
- * last read the skill, so the call start names the skill.
+ * Without a talker the chief speaks every reply itself, as the dictate-and-delegate skill describes.
+ * Its context may have been compacted since it last read that skill, so the call start names it.
  */
 const SPEAK_YOURSELF = '[use the dictate-and-delegate skill: post every spoken reply to ntfy yourself]';
 
