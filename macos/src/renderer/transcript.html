@@ -44,12 +44,12 @@
         <div id="empty" class="empty"></div>
       </section>
       <section id="pane" hidden>
-        <div class="panehead"><span>Meeting page</span><span><button id="artifact" title="Open the meeting page on claude.ai, where it can be shared" hidden>Open in claude.ai</button><button id="full" title="Show the meeting page full screen">⛶ Full screen</button></span></div>
+        <div class="panehead"><span>Meeting page</span><span><a id="artifact" href="#" title="Open the meeting page on claude.ai, where it can be shared" hidden>Open in claude.ai</a><button id="full" title="Let the meeting page fill this window">⛶ Fill window</button></span></div>
         <iframe id="page" sandbox="allow-scripts" title="The meeting agent's page"></iframe>
         <div id="nopage" class="empty">The agent's page appears here once it has written one, a few minutes into the meeting.</div>
       </section>
     </div>
-    <button id="exitfull" class="exitfull" hidden>Exit full screen</button>
+    <button id="exitfull" class="exitfull" hidden>Show the transcript</button>
     <button id="latest" class="latest" hidden>↓ Latest</button>
     <footer id="footer"></footer>
   </main>
